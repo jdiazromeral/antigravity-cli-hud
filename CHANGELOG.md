@@ -5,7 +5,21 @@ All notable changes to the **Antigravity HUD Plugin** will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.5.3] - 2026-09-18
+## [1.5.5] - 2026-10-18
+
+### Added
+- **Skill Branding Alignment**: Added dedicated emoji mappings for `track` (`🕒`) and `run-workflow` (`⚡`) in `SKILL_ICONS`.
+- **Plugin Validation Script**: Added `npm run validate:plugin` to run `agy plugin validate ~/.gemini/config/plugins/hud --strict`.
+
+### Fixed
+- **Antigravity CLI v1.4.2 Compatibility**: Cleaned `plugin.json` by removing unrecognized `hooks` field.
+- **Sync Guardrails**: Excluded repository `AGENTS.md` from installed plugin payload (`scripts/sync_installed_plugin.js`) and added automatic strict validation on sync completion.
+
+## [1.5.4] - 2026-10-03
+
+### Fixed
+- **Counter Spacing**: Enhanced visual air between microbars and counters to prevent glyph collisions.
+
 
 ### Added
 - **Conversation Title Telemetry (`conversation_title`)**: Full support for upstream Antigravity CLI's `conversation_title` payload field. Terminal window titles via `hooks/title.sh` (`src/title.ts`) now display the human-readable conversation name prominently.

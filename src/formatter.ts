@@ -230,7 +230,9 @@ export const SKILL_ICONS: Record<string, string> = {
   'sync-jira': '🎯',
   'sync-slack': '💬',
   'sync-github': '🐙',
-  'tasks': '📋'
+  'tasks': '📋',
+  'track': '🕒',
+  'run-workflow': '⚡'
 };
 
 export const SUBAGENT_ICONS: Record<string, string> = {

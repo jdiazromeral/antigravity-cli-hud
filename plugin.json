@@ -1,6 +1,5 @@
 {
   "name": "hud",
-  "hooks": ["status-line", "title"],
   "skills": [
     "skills/hud-config",
     "skills/rules",

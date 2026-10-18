@@ -1,6 +1,6 @@
 {
   "name": "antigravity-cli-hud",
-  "version": "1.5.4",
+  "version": "1.5.5",
   "description": "",
   "main": "index.js",
   "scripts": {
@@ -12,6 +12,7 @@
     "stats": "node dist/stats.js",
     "rules": "node dist/rules.js",
     "audit:agy": "node dist/audit.js",
+    "validate:plugin": "agy plugin validate ~/.gemini/config/plugins/hud --strict",
     "sync": "npm run build && node scripts/sync_installed_plugin.js"
   },
   "keywords": [],

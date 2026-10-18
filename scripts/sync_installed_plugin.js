@@ -2,12 +2,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const EXCLUDE_LIST = new Set(['.git', 'node_modules', '.looper']);
+const EXCLUDE_LIST = new Set(['.git', 'node_modules', '.looper', 'AGENTS.md']);
 
 export function getSourceDir() {
   return path.resolve(__dirname, '..');
@@ -23,6 +24,14 @@ export function syncPlugin(sourceDir = getSourceDir(), targetDir = getTargetDir(
   }
 
   fs.mkdirSync(targetDir, { recursive: true });
+
+  // Clean up any previously synced files that are now in EXCLUDE_LIST
+  for (const excluded of EXCLUDE_LIST) {
+    const obsolete = path.join(targetDir, excluded);
+    if (fs.existsSync(obsolete)) {
+      fs.rmSync(obsolete, { recursive: true, force: true });
+    }
+  }
 
   const entries = fs.readdirSync(sourceDir);
   for (const entry of entries) {
@@ -94,6 +103,12 @@ function main() {
       process.exit(0);
     } else {
       console.log(`[hud-sync] Successfully synced plugin to ${targetDir}`);
+      try {
+        execSync(`agy plugin validate "${targetDir}" --strict`, { stdio: 'pipe' });
+        console.log(`[hud-sync] Verified plugin with 'agy plugin validate --strict' (0 warnings/errors)`);
+      } catch (valErr) {
+        console.warn(`[hud-sync WARNING] 'agy plugin validate' reported warnings: ${valErr.message}`);
+      }
       process.exit(0);
     }
   } catch (err) {
