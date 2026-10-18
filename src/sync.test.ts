@@ -49,4 +49,12 @@ describe('sync_installed_plugin script', () => {
     const lstat = fs.lstatSync(targetLinkPath);
     expect(lstat.isSymbolicLink()).toBe(true);
   });
+
+  it('excludes AGENTS.md from the synced target directory to comply with agy plugin validate rules', () => {
+    execSync(`node "${scriptPath}" --test`, {
+      env: { ...process.env, SYNC_TARGET_DIR: tmpDir },
+      encoding: 'utf-8'
+    });
+    expect(fs.existsSync(path.join(tmpDir, 'AGENTS.md'))).toBe(false);
+  });
 });

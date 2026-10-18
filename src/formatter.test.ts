@@ -1352,6 +1352,23 @@ describe('formatMetrics', () => {
       expect(out).toMatch(/Ctx:\s+[▰▱]{5}\s{2,}\d+%/);
     });
   });
+
+  describe('agy 1.4.2 skill branding alignment', () => {
+    it('registers track and run-workflow icons in SKILL_ICONS', () => {
+      expect(SKILL_ICONS['track']).toBe('🕒');
+      expect(SKILL_ICONS['run-workflow']).toBe('⚡');
+    });
+
+    it('renders visual icon branding for track and run-workflow in skill block', () => {
+      const metrics: ParsedMetrics = {
+        ...baseMetrics,
+        activeSkills: ['track', 'run-workflow']
+      };
+      const out = formatMetrics(metrics);
+      expect(out).toContain('🕒');
+      expect(out).toContain('⚡');
+    });
+  });
 });
 
 
