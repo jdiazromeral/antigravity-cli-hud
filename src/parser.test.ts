@@ -1225,6 +1225,45 @@ describe('parseStream', () => {
           behind: 0
         });
       });
+
+      it('does not create or write hud_width.cache to disk when terminal_width is provided', async () => {
+        const payload = {
+          agent_state: 'Working',
+          model: { display_name: 'Gemini 3.6 Flash' },
+          terminal_width: 120
+        };
+        const widthFile = path.join(mockHome, '.gemini', 'hud_width.cache');
+        if (fs.existsSync(widthFile)) fs.unlinkSync(widthFile);
+
+        const result = await parseStream(Readable.from([JSON.stringify(payload)]));
+        expect(result.terminalWidth).toBe(120);
+        expect(fs.existsSync(widthFile)).toBe(false);
+      });
+
+      it('caches discovered activeRules so subsequent calls within TTL reuse cache without disk re-walk', async () => {
+        const testCwd = path.join(mockHome, 'test-project-rules-cache');
+        fs.mkdirSync(testCwd, { recursive: true });
+        const ruleFile = path.join(testCwd, 'AGENTS.md');
+        fs.writeFileSync(ruleFile, '# Temporary Rule', 'utf8');
+
+        const convId = 'conv-rules-cache-1';
+        const payload = {
+          agent_state: 'Working',
+          model: { display_name: 'Gemini 3.6 Flash' },
+          conversation_id: convId,
+          cwd: testCwd
+        };
+
+        const result1 = await parseStream(Readable.from([JSON.stringify(payload)]));
+        expect(result1.activeRules?.map(r => r.name)).toContain('AGENTS.md');
+
+        // Delete the rule file from disk
+        fs.unlinkSync(ruleFile);
+
+        // Within TTL, it should still return the cached activeRules
+        const result2 = await parseStream(Readable.from([JSON.stringify(payload)]));
+        expect(result2.activeRules?.map(r => r.name)).toContain('AGENTS.md');
+      });
     });
 
     describe('v1.5.0 Extended Telemetry (Running Cost & Hierarchical Rules)', () => {
