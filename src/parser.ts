@@ -420,34 +420,10 @@ export async function parseStream(stream: NodeJS.ReadableStream): Promise<Parsed
   const qWeeklyObj = isGemini ? getQuotaObj('gemini-weekly') : getQuotaObj('3p-weekly');
   const q5hObj = isGemini ? getQuotaObj('gemini-5h') : getQuotaObj('3p-5h');
 
-  const widthFile = path.join(os.homedir(), '.gemini', 'hud_width.cache');
-  let oldWidth = 80;
-  
-  try {
-    if (fs.existsSync(widthFile)) {
-      oldWidth = parseInt(fs.readFileSync(widthFile, 'utf8')) || 80;
-    }
-  } catch(e) {
-    // Silently ignore cache read errors to prevent console output from corrupting the HUD layout
-  }
-  
-  let termWidth = oldWidth;
-
-  if (parsed.terminal_width && parsed.terminal_width > 0) {
-    const newWidth = parsed.terminal_width;
-    // Hysteresis filter: Ignore micro-fluctuations (< 5 columns) caused by UI padding bugs
-    if (Math.abs(newWidth - oldWidth) > 5) {
-      termWidth = newWidth;
-      try { 
-        if (!fs.existsSync(path.dirname(widthFile))) {
-          fs.mkdirSync(path.dirname(widthFile), { recursive: true });
-        }
-        fs.writeFileSync(widthFile, termWidth.toString(), { mode: 0o600 }); 
-      } catch(e) {
-        // Silently ignore cache write errors
-      }
-    }
-  }
+  // In-memory terminal width resolution (zero disk reads/writes on render loop)
+  const termWidth = (parsed.terminal_width && parsed.terminal_width > 0)
+    ? parsed.terminal_width
+    : (process.stdout?.columns || 80);
 
   const cwd = typeof parsed.cwd === 'string' ? parsed.cwd : undefined;
   const vcsObj = (parsed.vcs && typeof parsed.vcs === 'object' && !Array.isArray(parsed.vcs)) ? parsed.vcs : undefined;
@@ -978,116 +954,141 @@ export async function parseStream(stream: NodeJS.ReadableStream): Promise<Parsed
   }
 
   // 3. Active Rules Discovery (Hierarchical .agents/rules, ancestor traversal, and global)
-  const activeRules: ActiveRuleInfo[] = [];
-  const checkedRuleFiles = new Set<string>();
+  let activeRules: ActiveRuleInfo[] = [];
+  const sessionRulesSuffix = conversationId ? `_${conversationId}` : '';
+  const rulesCacheFile = path.join(os.homedir(), '.gemini', `hud_rules${sessionRulesSuffix}.cache`);
+  let useRulesCache = false;
 
-  const registerRuleFile = (filePath: string, name: string, scope: 'project' | 'workspace' | 'global') => {
-    if (!fs.existsSync(filePath) || checkedRuleFiles.has(filePath)) return;
-    checkedRuleFiles.add(filePath);
-    const deprecated = findDeprecatedUnsandboxedRules(filePath);
-    activeRules.push({
-      name,
-      path: filePath,
-      scope,
-      hasDeprecatedRules: deprecated.length > 0 ? true : undefined,
-      deprecatedRules: deprecated.length > 0 ? deprecated : undefined
-    });
-  };
-
-  if (cwd) {
-    let currentScanDir = path.resolve(cwd);
-    const rootBoundary = path.parse(currentScanDir).root;
-    let gitRootDir: string | null = null;
-    try {
-      gitRootDir = cp.execSync('git rev-parse --show-toplevel', { cwd, stdio: 'pipe', timeout: 200 }).toString().trim();
-    } catch (e) {}
-
-    while (currentScanDir && currentScanDir !== rootBoundary) {
-      const isCwd = currentScanDir === path.resolve(cwd);
-      const scope: 'project' | 'workspace' = isCwd ? 'project' : 'workspace';
-
-      for (const fname of ['AGENTS.md', 'GEMINI.md', 'CLAUDE.md']) {
-        const filePath = path.join(currentScanDir, fname);
-        registerRuleFile(filePath, fname, scope);
+  try {
+    if (fs.existsSync(rulesCacheFile)) {
+      const cRaw = fs.readFileSync(rulesCacheFile, 'utf8');
+      const cData = JSON.parse(cRaw);
+      if (cData.cwd === cwd && (Date.now() - cData.timestamp) < 5000) {
+        activeRules = cData.activeRules || [];
+        useRulesCache = true;
       }
-
-      for (const dotAgentDirName of ['.agents', '.agent']) {
-        const rulesSubDir = path.join(currentScanDir, dotAgentDirName, 'rules');
-        if (fs.existsSync(rulesSubDir)) {
-          try {
-            const rFiles = fs.readdirSync(rulesSubDir);
-            for (const rf of rFiles) {
-              if (rf.endsWith('.md')) {
-                const fullRulePath = path.join(rulesSubDir, rf);
-                registerRuleFile(fullRulePath, rf, scope);
-              }
-            }
-          } catch (e) {}
-        }
-      }
-
-      const configCandidates = [
-        path.join(currentScanDir, '.gemini', 'settings.json'),
-        path.join(currentScanDir, '.gemini', 'permissions.json'),
-        path.join(currentScanDir, '.agents', 'settings.json')
-      ];
-      for (const cfg of configCandidates) {
-        if (fs.existsSync(cfg)) {
-          const deprecated = findDeprecatedUnsandboxedRules(cfg);
-          if (deprecated.length > 0) {
-            registerRuleFile(cfg, path.basename(cfg), scope);
-          }
-        }
-      }
-
-      if (gitRootDir && currentScanDir === path.resolve(gitRootDir)) {
-        break;
-      }
-      const parentDir = path.dirname(currentScanDir);
-      if (parentDir === currentScanDir) break;
-      currentScanDir = parentDir;
     }
-  }
+  } catch (e) {}
 
-  const globalAgents = path.join(os.homedir(), '.gemini', 'AGENTS.md');
-  registerRuleFile(globalAgents, 'AGENTS.md', 'global');
+  if (!useRulesCache) {
+    const checkedRuleFiles = new Set<string>();
 
-  const globalGemini = path.join(os.homedir(), '.gemini', 'GEMINI.md');
-  registerRuleFile(globalGemini, 'GEMINI.md', 'global');
+    const registerRuleFile = (filePath: string, name: string, scope: 'project' | 'workspace' | 'global') => {
+      if (!fs.existsSync(filePath) || checkedRuleFiles.has(filePath)) return;
+      checkedRuleFiles.add(filePath);
+      const deprecated = findDeprecatedUnsandboxedRules(filePath);
+      activeRules.push({
+        name,
+        path: filePath,
+        scope,
+        hasDeprecatedRules: deprecated.length > 0 ? true : undefined,
+        deprecatedRules: deprecated.length > 0 ? deprecated : undefined
+      });
+    };
 
-  const globalRuleDirs = [
-    path.join(os.homedir(), '.gemini', 'config', 'rules'),
-    path.join(os.homedir(), '.gemini', 'rules'),
-    path.join(os.homedir(), '.agents', 'rules'),
-    path.join(os.homedir(), '.agent', 'rules')
-  ];
-
-  for (const gDir of globalRuleDirs) {
-    if (fs.existsSync(gDir)) {
+    if (cwd) {
+      let currentScanDir = path.resolve(cwd);
+      const rootBoundary = path.parse(currentScanDir).root;
+      let gitRootDir: string | null = null;
       try {
-        const gFiles = fs.readdirSync(gDir);
-        for (const gf of gFiles) {
-          if (gf.endsWith('.md')) {
-            const fullPath = path.join(gDir, gf);
-            registerRuleFile(fullPath, gf, 'global');
+        gitRootDir = cp.execSync('git rev-parse --show-toplevel', { cwd, stdio: 'pipe', timeout: 200 }).toString().trim();
+      } catch (e) {}
+
+      while (currentScanDir && currentScanDir !== rootBoundary) {
+        const isCwd = currentScanDir === path.resolve(cwd);
+        const scope: 'project' | 'workspace' = isCwd ? 'project' : 'workspace';
+
+        for (const fname of ['AGENTS.md', 'GEMINI.md', 'CLAUDE.md']) {
+          const filePath = path.join(currentScanDir, fname);
+          registerRuleFile(filePath, fname, scope);
+        }
+
+        for (const dotAgentDirName of ['.agents', '.agent']) {
+          const rulesSubDir = path.join(currentScanDir, dotAgentDirName, 'rules');
+          if (fs.existsSync(rulesSubDir)) {
+            try {
+              const rFiles = fs.readdirSync(rulesSubDir);
+              for (const rf of rFiles) {
+                if (rf.endsWith('.md')) {
+                  const fullRulePath = path.join(rulesSubDir, rf);
+                  registerRuleFile(fullRulePath, rf, scope);
+                }
+              }
+            } catch (e) {}
           }
         }
-      } catch (e) {}
-    }
-  }
 
-  const globalConfigCandidates = [
-    path.join(os.homedir(), '.gemini', 'settings.json'),
-    path.join(os.homedir(), '.gemini', 'permissions.json'),
-    path.join(os.homedir(), '.agents', 'settings.json')
-  ];
-  for (const gcfg of globalConfigCandidates) {
-    if (fs.existsSync(gcfg)) {
-      const deprecated = findDeprecatedUnsandboxedRules(gcfg);
-      if (deprecated.length > 0) {
-        registerRuleFile(gcfg, path.basename(gcfg), 'global');
+        const configCandidates = [
+          path.join(currentScanDir, '.gemini', 'settings.json'),
+          path.join(currentScanDir, '.gemini', 'permissions.json'),
+          path.join(currentScanDir, '.agents', 'settings.json')
+        ];
+        for (const cfg of configCandidates) {
+          if (fs.existsSync(cfg)) {
+            const deprecated = findDeprecatedUnsandboxedRules(cfg);
+            if (deprecated.length > 0) {
+              registerRuleFile(cfg, path.basename(cfg), scope);
+            }
+          }
+        }
+
+        if (gitRootDir && currentScanDir === path.resolve(gitRootDir)) {
+          break;
+        }
+        const parentDir = path.dirname(currentScanDir);
+        if (parentDir === currentScanDir) break;
+        currentScanDir = parentDir;
       }
     }
+
+    const globalAgents = path.join(os.homedir(), '.gemini', 'AGENTS.md');
+    registerRuleFile(globalAgents, 'AGENTS.md', 'global');
+
+    const globalGemini = path.join(os.homedir(), '.gemini', 'GEMINI.md');
+    registerRuleFile(globalGemini, 'GEMINI.md', 'global');
+
+    const globalRuleDirs = [
+      path.join(os.homedir(), '.gemini', 'config', 'rules'),
+      path.join(os.homedir(), '.gemini', 'rules'),
+      path.join(os.homedir(), '.agents', 'rules'),
+      path.join(os.homedir(), '.agent', 'rules')
+    ];
+
+    for (const gDir of globalRuleDirs) {
+      if (fs.existsSync(gDir)) {
+        try {
+          const gFiles = fs.readdirSync(gDir);
+          for (const gf of gFiles) {
+            if (gf.endsWith('.md')) {
+              const fullPath = path.join(gDir, gf);
+              registerRuleFile(fullPath, gf, 'global');
+            }
+          }
+        } catch (e) {}
+      }
+    }
+
+    const globalConfigCandidates = [
+      path.join(os.homedir(), '.gemini', 'settings.json'),
+      path.join(os.homedir(), '.gemini', 'permissions.json'),
+      path.join(os.homedir(), '.agents', 'settings.json')
+    ];
+    for (const gcfg of globalConfigCandidates) {
+      if (fs.existsSync(gcfg)) {
+        const deprecated = findDeprecatedUnsandboxedRules(gcfg);
+        if (deprecated.length > 0) {
+          registerRuleFile(gcfg, path.basename(gcfg), 'global');
+        }
+      }
+    }
+
+    try {
+      fs.writeFileSync(rulesCacheFile, JSON.stringify({
+        cwd,
+        activeRules,
+        timestamp: Date.now()
+      }), { mode: 0o600 });
+    } catch (e) {}
   }
 
   // 4. Active Plugins Discovery

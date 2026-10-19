@@ -5,6 +5,12 @@ All notable changes to the **Antigravity HUD Plugin** will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.6] - 2026-10-19
+
+### Performance (Melon Streamlining)
+- **Zero-Disk Terminal Width**: Eliminated synchronous reads and writes to `~/.gemini/hud_width.cache`, resolving terminal width in-memory directly from `parsed.terminal_width` or stdout columns.
+- **Active Rules TTL Throttling**: Wrapped hierarchical rules discovery and git directory scans with a 5-second session cache (`hud_rules.cache`), eliminating redundant `git rev-parse` subprocess spawns and recursive directory walks on high-frequency keystroke pulses.
+
 ## [1.5.5] - 2026-10-18
 
 ### Added
