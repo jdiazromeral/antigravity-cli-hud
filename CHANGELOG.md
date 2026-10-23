@@ -5,6 +5,12 @@ All notable changes to the **Antigravity HUD Plugin** will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.7] - 2026-10-23
+
+### Changed
+- **Antigravity CLI Compatibility**: Audited and verified full compatibility with Antigravity CLI v1.4.6 (`cab004f3c5c6`). All 21 Go statusline payload fields, CLI flags, subcommands, and skill icon brandings are fully verified with 0 schema gaps.
+- **Documentation**: Updated `README.md` latest updates section to reflect v1.5.7 validation, Melon performance optimizations (v1.5.6), and Antigravity CLI v1.4.2 / skill icon additions (v1.5.5).
+
 ## [1.5.6] - 2026-10-19
 
 ### Performance (Melon Streamlining)

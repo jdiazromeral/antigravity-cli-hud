@@ -143,7 +143,10 @@ npm run sync
 
 For full release history and version details, see the **[CHANGELOG.md](CHANGELOG.md)**.
 
-### Latest Updates (v1.5.4)
+### Latest Updates (v1.5.7)
+- **Antigravity CLI v1.4.6 Compatibility Verification**: Executed `/hud:audit-agy` telemetry audit against `agy` v1.4.6 (`cab004f3c5c6`). Verified 100% schema parity across all 21 Go statusline fields, subcommands, and ecosystem skill icon brandings with 0 telemetry gaps.
+- **Melon Performance Streamlining (v1.5.6)**: Eliminated synchronous disk width caching in favor of pure in-memory terminal width resolution. Added a 5-second TTL cache (`hud_rules.cache`) for hierarchical rules discovery and git directory scans to throttle high-frequency keystroke pulses.
+- **Antigravity CLI v1.4.2 Compatibility & Skill Branding (v1.5.5)**: Cleaned `plugin.json` schema, added `npm run validate:plugin` strict validation, excluded repository `AGENTS.md` from installed plugin payload, and registered dedicated skill icons for `track` (`🕒`) and `run-workflow` (`⚡`).
 - **Tool Confirmation Action Pulse (`'state'` Block):** Renders a prominent amber action indicator `[⚠️ Tool Confirmation]` whenever an agent pauses waiting for manual tool approval or user confirmation.
 - **Model Reasoning Effort Telemetry:** Native support for Antigravity CLI 1.2.11's reasoning effort level (`--effort` / `/effort`), rendering effort badges alongside model names (e.g. `Gemini 3.8 Flash (high effort)`).
 - **Model Battle Telemetry (`'battle'` Block):** Parses `types.StatusLineBattle` and displays active model comparison arms (`⚔️ Battle: <focused_arm>`) across layout profiles (automatically hidden when inactive).
