@@ -1369,6 +1369,96 @@ describe('formatMetrics', () => {
       expect(out).toContain('⚡');
     });
   });
+
+  describe('agy 1.5.14 skill branding alignment', () => {
+    it('registers all 7 missing skill icons (and aliases) in SKILL_ICONS', () => {
+      expect(SKILL_ICONS['conversations']).toBe('🗂️');
+      expect(SKILL_ICONS['mcp-app-development']).toBe('🧰');
+      expect(SKILL_ICONS['migrate-agent-settings']).toBe('🚚');
+      expect(SKILL_ICONS['native_swarm']).toBe('🐝');
+      expect(SKILL_ICONS['swarm']).toBe('🐝');
+      expect(SKILL_ICONS['swarm_monitor']).toBe('⏱️');
+      expect(SKILL_ICONS['swarm_narrator']).toBe('🎙️');
+      expect(SKILL_ICONS['swarm_pane']).toBe('🖼️');
+    });
+
+    it('renders visual icon branding for swarm and conversations in skill block', () => {
+      const metrics: ParsedMetrics = {
+        ...baseMetrics,
+        activeSkills: ['conversations', 'swarm', 'mcp-app-development']
+      };
+      const out = formatMetrics(metrics);
+      expect(out).toContain('🗂️');
+      expect(out).toContain('🐝');
+      expect(out).toContain('🧰');
+    });
+  });
+
+  describe('Swarm Status Block Formatting', () => {
+    it('renders swarm status block with goal and task progress', () => {
+      const metrics: ParsedMetrics = {
+        ...baseMetrics,
+        swarm: {
+          goalTitle: 'Refactor Auth Engine',
+          totalTasks: 5,
+          doneTasks: 3,
+          activeTasks: 1,
+          blockedTasks: 1,
+          failedTasks: 0,
+          threadsCount: 2
+        }
+      };
+      const customConfig = {
+        ...DEFAULT_HUD_CONFIG,
+        layouts: {
+          ...DEFAULT_HUD_CONFIG.layouts,
+          large: [['state', 'swarm', 'model']]
+        }
+      };
+      const out = stripAnsi(formatMetrics(metrics, 140, customConfig as any));
+      expect(out).toContain('🐝 Swarm: [Refactor Auth Engine] 3/5 done [1 blocked]');
+    });
+
+    it('renders green indicator when all tasks are done', () => {
+      const metrics: ParsedMetrics = {
+        ...baseMetrics,
+        swarm: {
+          totalTasks: 4,
+          doneTasks: 4,
+          activeTasks: 0,
+          blockedTasks: 0,
+          failedTasks: 0,
+          threadsCount: 1
+        }
+      };
+      const customConfig = {
+        ...DEFAULT_HUD_CONFIG,
+        layouts: {
+          ...DEFAULT_HUD_CONFIG.layouts,
+          large: [['state', 'swarm', 'model']]
+        }
+      };
+      const out = stripAnsi(formatMetrics(metrics, 140, customConfig as any));
+      expect(out).toContain('🐝 Swarm: 4/4 done');
+    });
+
+    it('hides swarm block when metrics.swarm is undefined or 0 tasks', () => {
+      const metrics: ParsedMetrics = {
+        ...baseMetrics,
+        swarm: undefined
+      };
+      const customConfig = {
+        ...DEFAULT_HUD_CONFIG,
+        layouts: {
+          ...DEFAULT_HUD_CONFIG.layouts,
+          large: [['state', 'swarm', 'model']]
+        }
+      };
+      const out = formatMetrics(metrics, 140, customConfig as any);
+      expect(out).not.toContain('🐝 Swarm');
+    });
+  });
 });
+
 
 

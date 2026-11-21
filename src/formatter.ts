@@ -232,7 +232,15 @@ export const SKILL_ICONS: Record<string, string> = {
   'sync-github': '🐙',
   'tasks': '📋',
   'track': '🕒',
-  'run-workflow': '⚡'
+  'run-workflow': '⚡',
+  'conversations': '🗂️',
+  'mcp-app-development': '🧰',
+  'migrate-agent-settings': '🚚',
+  'native_swarm': '🐝',
+  'swarm': '🐝',
+  'swarm_monitor': '⏱️',
+  'swarm_narrator': '🎙️',
+  'swarm_pane': '🖼️'
 };
 
 export const SUBAGENT_ICONS: Record<string, string> = {
@@ -639,6 +647,19 @@ export function formatMetrics(metrics: ParsedMetrics, width: number = 80, config
     })(),
     effort: effortStr,
     skill: skillBlockStr,
+    swarm: (() => {
+      if (!metrics.swarm || metrics.swarm.totalTasks === 0) return '';
+      const s = metrics.swarm;
+      const pColor = s.doneTasks === s.totalTasks ? colors.green : colors.yellow;
+      const goalPrefix = s.goalTitle ? `[${s.goalTitle}] ` : '';
+      let statusDetail = `${pColor}${s.doneTasks}/${s.totalTasks} done${colors.reset}`;
+      if (s.blockedTasks > 0) {
+        statusDetail += ` ${colors.red}[${s.blockedTasks} blocked]${colors.reset}`;
+      } else if (s.failedTasks > 0) {
+        statusDetail += ` ${colors.red}[${s.failedTasks} failed]${colors.reset}`;
+      }
+      return `🐝 Swarm: ${colors.bold}${goalPrefix}${colors.reset}${statusDetail}`;
+    })(),
     model: `🤖 ${colors.bold}${metrics.model}${modelEffortDisplay}${colors.reset}`,
     sandbox: metrics.isSandboxed ? `${colors.gray}🔒 Sandboxed${colors.reset}` : `${colors.yellow}🔓 Unsandboxed${colors.reset}`,
     permissions: metrics.skipPermissions ? `${colors.red}☢️ Danger Mode${colors.reset}` : '',
@@ -989,6 +1010,9 @@ export function formatMetrics(metrics: ParsedMetrics, width: number = 80, config
   if (hudConfig.autoHideEmptyBlocks) {
     if (!metrics.battle) {
       activeLayout = activeLayout.map(row => row.filter(k => k !== 'battle'));
+    }
+    if (!metrics.swarm || metrics.swarm.totalTasks === 0) {
+      activeLayout = activeLayout.map(row => row.filter(k => k !== 'swarm'));
     }
     if (metrics.taskCount === 0) {
       activeLayout = activeLayout.map(row => row.filter(k => k !== 'tasks'));

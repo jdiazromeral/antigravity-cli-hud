@@ -135,6 +135,16 @@ export interface VoiceInfo {
   keybinding?: string | undefined;
 }
 
+export interface SwarmInfo {
+  goalTitle?: string | undefined;
+  totalTasks: number;
+  doneTasks: number;
+  activeTasks: number;
+  blockedTasks: number;
+  failedTasks: number;
+  threadsCount: number;
+}
+
 export interface SubagentInfo {
   name: string;
   role: string;
@@ -230,6 +240,7 @@ export interface ParsedMetrics {
   cycleMode?: string | undefined;
   cycle_mode?: string | undefined;
   battle?: { status: string; focused_arm?: string | undefined; } | undefined;
+  swarm?: SwarmInfo | undefined;
   modelId?: string | undefined;
   modelEffort?: string | undefined;
   vcsClient?: string | undefined;
@@ -761,6 +772,7 @@ export async function parseStream(stream: NodeJS.ReadableStream): Promise<Parsed
     if (roleLower.includes('epic planner') || roleLower.includes('planner')) skillsSet.add('epic-planner');
     if (roleLower.includes('epic runner') || roleLower.includes('runner')) skillsSet.add('epic-runner');
     if (roleLower.includes('hud-config') || roleLower.includes('hud config')) skillsSet.add('hud-config');
+    if (roleLower.includes('swarm') || nameLower.includes('swarm')) skillsSet.add('swarm');
     
     if (typeof sub.role === 'string') {
       const roleMatch = sub.role.match(/skill:\s*([a-zA-Z0-9_-]+)/i);
@@ -770,6 +782,74 @@ export async function parseStream(stream: NodeJS.ReadableStream): Promise<Parsed
   if (looperMissions.length > 0 || looperEpics.length > 0) {
     skillsSet.add('looper');
   }
+
+  let swarmInfo: SwarmInfo | undefined = undefined;
+  if (conversationId) {
+    const candidateDirs = [
+      path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain', conversationId),
+      ...(process.env.ANTIGRAVITY_APP_DATA_DIR ? [path.join(process.env.ANTIGRAVITY_APP_DATA_DIR, 'brain', conversationId)] : [])
+    ];
+    let brainDir = candidateDirs[0]!;
+    for (const d of candidateDirs) {
+      if (fs.existsSync(d)) {
+        brainDir = d;
+        break;
+      }
+    }
+    const viewFile = path.join(brainDir, 'swarm_view', 'view.json');
+    const planFile = path.join(brainDir, '.system_generated', 'swarm', 'plan.json');
+
+    if (fs.existsSync(viewFile)) {
+      try {
+        const raw = fs.readFileSync(viewFile, 'utf8');
+        const viewData = JSON.parse(raw);
+        if (viewData && typeof viewData === 'object') {
+          const workstreams = Array.isArray(viewData.workstreams) ? viewData.workstreams : [];
+          let doneTasks = 0;
+          let activeTasks = 0;
+          let blockedTasks = 0;
+          let failedTasks = 0;
+          for (const w of workstreams) {
+            const st = typeof w?.state === 'string' ? w.state.toLowerCase() : '';
+            if (st === 'done') doneTasks++;
+            else if (st === 'blocked') blockedTasks++;
+            else if (st === 'failed') failedTasks++;
+            else activeTasks++;
+          }
+          swarmInfo = {
+            goalTitle: typeof viewData.goal?.title === 'string' ? viewData.goal.title : undefined,
+            totalTasks: workstreams.length,
+            doneTasks,
+            activeTasks,
+            blockedTasks,
+            failedTasks,
+            threadsCount: Array.isArray(viewData.threads) ? viewData.threads.length : 0
+          };
+          skillsSet.add('swarm');
+        }
+      } catch (e) {}
+    } else if (fs.existsSync(planFile)) {
+      try {
+        const raw = fs.readFileSync(planFile, 'utf8');
+        const planData = JSON.parse(raw);
+        if (planData && typeof planData === 'object') {
+          const tasksObj = (planData.tasks && typeof planData.tasks === 'object' && !Array.isArray(planData.tasks)) ? planData.tasks : {};
+          const totalTasks = Object.keys(tasksObj).length;
+          swarmInfo = {
+            goalTitle: typeof planData.goal?.title === 'string' ? planData.goal.title : undefined,
+            totalTasks,
+            doneTasks: 0,
+            activeTasks: totalTasks,
+            blockedTasks: 0,
+            failedTasks: 0,
+            threadsCount: Array.isArray(planData.threads) ? planData.threads.length : 0
+          };
+          skillsSet.add('swarm');
+        }
+      } catch (e) {}
+    }
+  }
+
   const activeSkills = Array.from(skillsSet);
 
   const parsedSubagents: SubagentInfo[] = [];
@@ -1311,6 +1391,7 @@ export async function parseStream(stream: NodeJS.ReadableStream): Promise<Parsed
     cycleMode,
     cycle_mode: cycleMode,
     battle,
+    swarm: swarmInfo,
     modelId: rawModelId,
     modelEffort: rawModelEffort,
     vcsClient,

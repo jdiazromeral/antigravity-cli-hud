@@ -5,6 +5,22 @@ All notable changes to the **Antigravity HUD Plugin** will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.0] - 2026-11-21
+
+### Added
+- **Native Swarm Telemetry & Status Block**: Added `'swarm'` block to Matrix layout engine and telemetry parser. Detects live swarm board state from `swarm_view/view.json` and `.system_generated/swarm/plan.json`, rendering real-time task progress, goal titles, and blocked/failed badges (`🐝 Swarm: [Goal] N/M done [K blocked]`). Automatically hidden when no swarm is active.
+- **AGY 1.5.14 Skill Branding Alignment**: Added emoji icon mappings in `SKILL_ICONS` for all 7 newly discovered built-in Antigravity skills:
+  - `conversations`: `🗂️`
+  - `mcp-app-development`: `🧰`
+  - `migrate-agent-settings`: `🚚`
+  - `native_swarm` / `swarm`: `🐝`
+  - `swarm_monitor`: `⏱️`
+  - `swarm_narrator`: `🎙️`
+  - `swarm_pane`: `🖼️`
+
+### Verified
+- **Antigravity CLI v1.5.14 Compatibility**: Audited and confirmed 100% telemetry schema parity across all 21 Go statusline payload fields, subcommands, and flags.
+
 ## [1.5.7] - 2026-10-23
 
 ### Changed

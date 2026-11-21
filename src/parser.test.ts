@@ -1610,8 +1610,82 @@ describe('parseStream', () => {
       expect(result.quota5hRemainingAmount).toBe(250);
       expect(result.quota5hDisabled).toBe(true);
     });
+
+    it('detects native swarm state from swarm_view/view.json and adds swarm to activeSkills', async () => {
+      const convId = 'test-conv-swarm-123';
+      const brainDir = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain', convId);
+      const swarmViewDir = path.join(brainDir, 'swarm_view');
+      fs.mkdirSync(swarmViewDir, { recursive: true });
+
+      const mockView = {
+        version: 1,
+        as_of_seq: 42,
+        goal: { title: 'Fix Hub split pane layouts', line: 'Audit and fix' },
+        workstreams: [
+          { id: 'ws-1', title: 'Audit', owners: ['auditor'], state: 'done' },
+          { id: 'ws-2', title: 'Fixer', owners: ['fixer'], state: 'active' },
+          { id: 'ws-3', title: 'Tester', owners: ['tester'], state: 'blocked' }
+        ],
+        threads: [{ id: 't-1', title: 'Split pane cards' }]
+      };
+      fs.writeFileSync(path.join(swarmViewDir, 'view.json'), JSON.stringify(mockView));
+
+      try {
+        const payload: AntigravityPayload = {
+          agent_state: 'WORKING',
+          conversation_id: convId
+        };
+        const stream = Readable.from([JSON.stringify(payload)]);
+        const result = await parseStream(stream);
+
+        expect(result.swarm).toBeDefined();
+        expect(result.swarm?.goalTitle).toBe('Fix Hub split pane layouts');
+        expect(result.swarm?.totalTasks).toBe(3);
+        expect(result.swarm?.doneTasks).toBe(1);
+        expect(result.swarm?.activeTasks).toBe(1);
+        expect(result.swarm?.blockedTasks).toBe(1);
+        expect(result.activeSkills).toContain('swarm');
+      } finally {
+        fs.rmSync(brainDir, { recursive: true, force: true });
+      }
+    });
+
+    it('detects native swarm state from .system_generated/swarm/plan.json fallback', async () => {
+      const convId = 'test-conv-swarm-plan-456';
+      const brainDir = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain', convId);
+      const swarmDir = path.join(brainDir, '.system_generated', 'swarm');
+      fs.mkdirSync(swarmDir, { recursive: true });
+
+      const mockPlan = {
+        goal: { title: 'CLI Protocol Upgrade', line: 'Upgrade CLI specs' },
+        tasks: {
+          auditor: 'Audit Go struct schemas',
+          implementer: 'Add parser structs'
+        },
+        threads: [{ id: 't-1', title: 'Protocol' }]
+      };
+      fs.writeFileSync(path.join(swarmDir, 'plan.json'), JSON.stringify(mockPlan));
+
+      try {
+        const payload: AntigravityPayload = {
+          agent_state: 'WORKING',
+          conversation_id: convId
+        };
+        const stream = Readable.from([JSON.stringify(payload)]);
+        const result = await parseStream(stream);
+
+        expect(result.swarm).toBeDefined();
+        expect(result.swarm?.goalTitle).toBe('CLI Protocol Upgrade');
+        expect(result.swarm?.totalTasks).toBe(2);
+        expect(result.swarm?.threadsCount).toBe(1);
+        expect(result.activeSkills).toContain('swarm');
+      } finally {
+        fs.rmSync(brainDir, { recursive: true, force: true });
+      }
+    });
   });
 });
+
 
 
 

@@ -1,5 +1,5 @@
 export { parseStream, formatToolActionSummary } from './parser.js';
-export type { ParsedMetrics, AntigravityPayload, SubagentInfo, CostInfo, VoiceInfo } from './parser.js';
+export type { ParsedMetrics, AntigravityPayload, SubagentInfo, CostInfo, VoiceInfo, SwarmInfo } from './parser.js';
 export { formatMetrics, HUD_CONFIG, SKILL_ICONS, formatCostAmount } from './formatter.js';
 export type { CustomBlockConfig, HudConfig, HudExperimentalConfig, HudExperimentalVoiceConfig } from './formatter.js';
 export { querySpendStats, formatSpendStatsReport, recordSessionSpendAsync, getLedgerDbPath, initLedgerDb } from './ledger.js';

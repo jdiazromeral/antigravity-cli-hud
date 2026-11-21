@@ -51,6 +51,7 @@ You can drag and drop these string keys into any layout array:
 - `'plugins'`: Active Loaded Plugins block (e.g. `🧩 Plugins: hud, looper`).
 - `'session_time'`: Session Elapsed Wall-Clock Timer (e.g. `⏱️ 14m 22s`).
 - `'tasks'`: The active background task count.
+- `'swarm'`: The active Native Swarm progress indicator (e.g. `🐝 Swarm: [Fix layout] 3/5 done [1 blocked]`). Automatically hidden when no swarm is active.
 - `'git'`: The list of Active Git Branches with diff stats. (Stacked block, MUST be the last item on a row or its own row).
 - `'subagents'`: The list of active subagents and their roles with cost breakdown. (Stacked block, MUST be the last item on a row or its own row).
 - `'tool'`: The active tool execution block with elapsed timer (e.g. `🛠️ run_command (git status) [⏱️ 8s]`). Automatically hidden when no tool is active.
