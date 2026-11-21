@@ -143,7 +143,13 @@ npm run sync
 
 For full release history and version details, see the **[CHANGELOG.md](CHANGELOG.md)**.
 
-### Latest Updates (v1.5.7)
+### Latest Updates (v1.6.0)
+- **Native Swarm Telemetry & Status Block (`'swarm'` Block)**: Added `'swarm'` block to Matrix layout engine and telemetry parser. Detects live swarm board state from `swarm_view/view.json` and `.system_generated/swarm/plan.json`, rendering real-time task progress, goal titles, and blocked/failed badges (`🐝 Swarm: [Goal] N/M done [K blocked]`). Automatically hidden when no swarm is active.
+- **Antigravity CLI v1.5.14 Skill Branding Alignment**: Added emoji icon mappings in `SKILL_ICONS` for all 7 newly discovered built-in Antigravity skills: `conversations` (`🗂️`), `mcp-app-development` (`🧰`), `migrate-agent-settings` (`🚚`), `native_swarm` / `swarm` (`🐝`), `swarm_monitor` (`⏱️`), `swarm_narrator` (`🎙️`), and `swarm_pane` (`🖼️`).
+- **Strict Plugin Marketplace Validation**: Added `"version": "1.6.0"` to `plugin.json` for 100% strict compliance with `agy plugin validate --strict` (0 warnings/errors).
+- **Comprehensive agy 1.5.14 Telemetry Audit**: Executed `/hud:audit-agy` telemetry audit against `agy` v1.5.14 (`e8c2959bf474`). Verified 100% schema parity across all 21 Go statusline fields, subcommands, and flags with 0 telemetry gaps.
+
+### Previous Updates (v1.5.7)
 - **Antigravity CLI v1.4.6 Compatibility Verification**: Executed `/hud:audit-agy` telemetry audit against `agy` v1.4.6 (`cab004f3c5c6`). Verified 100% schema parity across all 21 Go statusline fields, subcommands, and ecosystem skill icon brandings with 0 telemetry gaps.
 - **Melon Performance Streamlining (v1.5.6)**: Eliminated synchronous disk width caching in favor of pure in-memory terminal width resolution. Added a 5-second TTL cache (`hud_rules.cache`) for hierarchical rules discovery and git directory scans to throttle high-frequency keystroke pulses.
 - **Antigravity CLI v1.4.2 Compatibility & Skill Branding (v1.5.5)**: Cleaned `plugin.json` schema, added `npm run validate:plugin` strict validation, excluded repository `AGENTS.md` from installed plugin payload, and registered dedicated skill icons for `track` (`🕒`) and `run-workflow` (`⚡`).
@@ -205,6 +211,7 @@ Here are all the available blocks you can slot into your matrix:
 - **`credits`**: AI Credits block. Renders the active credit balance with a distinct Nerd Font icon. Automatically replaces `5h` and `weekly` quotas when pay-as-you-go models are active.
 - **`5h` / `weekly`**: Rolling quota buckets. Shows percentage used and the countdown timer until the quota bucket resets.
 - **`tasks`**: Active asynchronous background processes (shell commands, cron jobs, active timers, or background scripts) spawned by the CLI.
+- **`swarm`**: The active Native Swarm progress indicator (e.g. `🐝 Swarm: [Fix layout] 3/5 done [1 blocked]`). Automatically hidden when no swarm is active.
 - **`subagents`**: Active parallel AI subagents with cost spend attribution (`[id:abc123] [$0.0080]`). Grandchild subagents (depth > 0) are visually nested in a tree hierarchy using `↳` characters. The list dynamically truncates to 3 lines with a hidden counter to preserve vertical layout stability.
 - **`version`**: The installed version of the Antigravity CLI.
 - **`email`**: The authenticated user's email address.
