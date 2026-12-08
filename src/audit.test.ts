@@ -4,12 +4,14 @@ import * as path from 'path';
 import * as os from 'os';
 import {
   extractTelemetryStructsAndTags,
+  reflectGoStatusLineStructs,
   auditTelemetryGaps,
   formatAuditReport,
   auditAgy,
-  auditMissingSkillIcons
+  auditMissingSkillIcons,
+  findAgyBinaryPath
 } from './audit.js';
-import type { AuditResult } from './audit.js';
+import type { AuditResult, ReflectedStruct } from './audit.js';
 
 describe('AGY Binary & Telemetry Audit Engine', () => {
   it('extracts Go statusline structs and JSON tags from binary strings', () => {
@@ -173,5 +175,65 @@ describe('AGY Binary & Telemetry Audit Engine', () => {
     expect(Array.isArray(res.discoveredSubcommands)).toBe(true);
     expect(Array.isArray(res.telemetryGaps)).toBe(true);
     expect(Array.isArray(res.recommendations)).toBe(true);
+  });
+
+  describe('Go Mach-O StatusLine struct reflection', () => {
+    it('returns an empty array gracefully for non-Mach-O or missing binaries', () => {
+      expect(reflectGoStatusLineStructs('/non/existent/agy-binary')).toEqual([]);
+
+      const tmpFile = path.join(os.tmpdir(), `not-macho-${Date.now()}.bin`);
+      fs.writeFileSync(tmpFile, Buffer.from('\x7fELFnot-a-macho-binary'));
+      try {
+        expect(reflectGoStatusLineStructs(tmpFile)).toEqual([]);
+      } finally {
+        fs.rmSync(tmpFile, { force: true });
+      }
+    });
+
+    it('dynamically flags newly reflected Go struct fields even when absent from static allowlist', () => {
+      const reflected: ReflectedStruct[] = [
+        {
+          name: 'types.StatusLineData',
+          fields: [
+            { name: 'AgentState', goType: 'string', jsonTag: 'json:"agent_state,omitempty"', jsonName: 'agent_state' },
+            { name: 'FutureMetricXYZ', goType: 'int', jsonTag: 'json:"future_metric_xyz,omitempty"', jsonName: 'future_metric_xyz' }
+          ]
+        },
+        {
+          name: 'types.StatusLineConfig',
+          fields: [
+            { name: 'StackWithDefault', goType: 'bool', jsonTag: 'json:"stack_with_default,omitempty"', jsonName: 'stack_with_default' }
+          ]
+        }
+      ];
+
+      const gaps = auditTelemetryGaps(['agent_state'], reflected);
+      const futureGap = gaps.find(g => g.field === 'future_metric_xyz');
+      expect(futureGap).toBeDefined();
+      expect(futureGap?.status).toBe('missing');
+      expect(futureGap?.note).toContain('types.StatusLineData');
+      // StatusLineConfig is user config, not stdin payload — must not be flagged as a missing payload field
+      expect(gaps.some(g => g.field === 'stack_with_default')).toBe(false);
+    });
+
+    it('reflects real StatusLineData and StatusLineBankedResets structs from the live macOS agy binary', () => {
+      const binPath = findAgyBinaryPath();
+      if (process.platform !== 'darwin' || !fs.existsSync(binPath)) return;
+
+      const reflected = reflectGoStatusLineStructs(binPath);
+      expect(reflected.length).toBeGreaterThanOrEqual(10);
+
+      const dataStruct = reflected.find(s => s.name === 'types.StatusLineData');
+      expect(dataStruct).toBeDefined();
+      expect(dataStruct?.fields.some(f => f.jsonName === 'banked_resets')).toBe(true);
+      expect(dataStruct?.fields.some(f => f.jsonName === 'agent_state')).toBe(true);
+
+      const agentStruct = reflected.find(s => s.name === 'types.StatusLineAgent');
+      expect(agentStruct).toBeDefined();
+      expect(agentStruct?.fields.some(f => f.jsonName === 'name' && f.goType === 'string')).toBe(true);
+
+      const battleStruct = reflected.find(s => s.name === 'types.StatusLineBattle');
+      expect(battleStruct?.fields.some(f => f.jsonName === 'focused_arm' && f.goType === 'int')).toBe(true);
+    });
   });
 });

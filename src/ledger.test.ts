@@ -7,6 +7,7 @@ import {
   getInitDbSql,
   buildUpsertSql,
   initLedgerDb,
+  recordSessionSpendAsync,
   querySpendStats,
   formatSpendStatsReport,
   type SpendStats
@@ -89,9 +90,9 @@ describe('SQLite Spend Ledger Engine (src/ledger.ts)', () => {
     // Insert 2 sample sessions
     const nowUnix = Math.floor(Date.now() / 1000);
     const sqlInsert = `
-INSERT INTO session_spend VALUES ('c1', 'sess1', 'lab/hud', 'Gemini 3.1 Pro', 0.050, 0.010, 0, 40000, 160000, 8, ${nowUnix}, ${nowUnix});
-INSERT INTO session_spend VALUES ('c2', 'sess2', 'lab/hud', 'Gemini 3.6 Flash', 0.015, 0.000, 1, 60000, 240000, 12, ${nowUnix}, ${nowUnix});
-INSERT INTO session_spend VALUES ('c3', 'sess3', 'lab/other', 'Gemini 3.6 Flash', 0.020, 0.005, 0, 50000, 50000, 5, ${nowUnix}, ${nowUnix});
+INSERT INTO session_spend (conversation_id, session_name, workspace, model, cost_usd, subagent_usd, is_estimated, input_tokens, cache_tokens, step_count, started_at, updated_at) VALUES ('c1', 'sess1', 'lab/hud', 'Gemini 3.1 Pro', 0.050, 0.010, 0, 40000, 160000, 8, ${nowUnix}, ${nowUnix});
+INSERT INTO session_spend (conversation_id, session_name, workspace, model, cost_usd, subagent_usd, is_estimated, input_tokens, cache_tokens, step_count, started_at, updated_at) VALUES ('c2', 'sess2', 'lab/hud', 'Gemini 3.6 Flash', 0.015, 0.000, 1, 60000, 240000, 12, ${nowUnix}, ${nowUnix});
+INSERT INTO session_spend (conversation_id, session_name, workspace, model, cost_usd, subagent_usd, is_estimated, input_tokens, cache_tokens, step_count, started_at, updated_at) VALUES ('c3', 'sess3', 'lab/other', 'Gemini 3.6 Flash', 0.020, 0.005, 0, 50000, 50000, 5, ${nowUnix}, ${nowUnix});
 `;
     cp.execFileSync('sqlite3', [testDbPath, sqlInsert]);
 
@@ -155,5 +156,63 @@ INSERT INTO session_spend VALUES ('c3', 'sess3', 'lab/other', 'Gemini 3.6 Flash'
     expect(stats.allTimeUsd).toBe(0);
     expect(stats.todaySessions).toBe(0);
     expect(stats.models).toEqual([]);
+  });
+
+  it('migrates legacy 12-column databases idempotently and persists output_tokens & cache_creation_tokens', () => {
+    // 1. Seed a legacy v1.7.0 12-column database
+    const nowUnix = Math.floor(Date.now() / 1000);
+    const legacySql = `
+CREATE TABLE session_spend (
+  conversation_id TEXT PRIMARY KEY,
+  session_name TEXT,
+  workspace TEXT,
+  model TEXT,
+  cost_usd REAL DEFAULT 0.0,
+  subagent_usd REAL DEFAULT 0.0,
+  is_estimated INTEGER DEFAULT 0,
+  input_tokens INTEGER DEFAULT 0,
+  cache_tokens INTEGER DEFAULT 0,
+  step_count INTEGER DEFAULT 0,
+  started_at INTEGER,
+  updated_at INTEGER
+);
+INSERT INTO session_spend VALUES ('legacy-1', 'old-sess', 'lab/hud', 'Gemini 4 Neon', 0.10, 0.0, 0, 10000, 20000, 4, ${nowUnix}, ${nowUnix});
+`;
+    cp.execFileSync('sqlite3', [testDbPath, legacySql]);
+
+    // 2. Run migration twice (must be idempotent) and record a v1.8.0 session with output & cache-creation tokens
+    expect(initLedgerDb(testDbPath)).toBe(true);
+    expect(initLedgerDb(testDbPath)).toBe(true);
+
+    const metrics: ParsedMetrics = {
+      conversationId: 'new-2',
+      sessionName: 'new-sess',
+      workspace: 'lab/hud',
+      model: 'Gemini 4 Neon',
+      totalInputTokens: 30000,
+      totalOutputTokens: 7500,
+      cacheTokens: 60000,
+      cacheCreationTokens: 12000,
+      stepCount: 6,
+      cost: {
+        totalUsd: 0.25,
+        subagentUsd: 0.05,
+        estimated: false
+      }
+    } as ParsedMetrics;
+    recordSessionSpendAsync(metrics, testDbPath);
+
+    // 3. Query stats and verify legacy row survived + new metrics aggregated
+    const stats = querySpendStats(testDbPath);
+    expect(stats.allTimeSessions).toBe(2);
+    expect(stats.allTimeUsd).toBeCloseTo(0.35, 4);
+    expect(stats.totalInputTokens).toBe(40000);
+    expect(stats.totalCacheTokens).toBe(80000);
+    expect(stats.totalOutputTokens).toBe(7500);
+    expect(stats.totalCacheCreationTokens).toBe(12000);
+
+    const report = formatSpendStatsReport(stats);
+    expect(report).toContain('**Output Tokens**: 7.5k tokens');
+    expect(report).toContain('**Cache Write Tokens**: 12.0k tokens');
   });
 });
