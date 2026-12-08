@@ -147,11 +147,14 @@ export function auditMissingSkillIcons(searchDirsOverride?: string[]): MissingSk
   const missing: MissingSkillIcon[] = [];
   const searchDirs = searchDirsOverride || [
     path.join(os.homedir(), '.gemini', 'config', 'plugins'),
+    path.join(os.homedir(), '.gemini', 'config', 'skills'),
     path.join(os.homedir(), '.gemini', 'skills'),
+    path.join(os.homedir(), '.agents', 'skills'),
     path.join(os.homedir(), '.gemini', 'antigravity-cli', 'builtin', 'skills')
   ];
 
   const registeredSkills = new Set(Object.keys(SKILL_ICONS).map(s => s.toLowerCase()));
+  const seenMissingSkills = new Set<string>();
 
   for (const baseDir of searchDirs) {
     if (!fs.existsSync(baseDir)) continue;
@@ -194,7 +197,8 @@ export function auditMissingSkillIcons(searchDirsOverride?: string[]): MissingSk
                 if (match && match[1]) icon = match[1].trim();
               } catch {}
 
-              if (!registeredSkills.has(skillName)) {
+              if (!registeredSkills.has(skillName) && !seenMissingSkills.has(skillName)) {
+                seenMissingSkills.add(skillName);
                 missing.push({
                   name: entry.name,
                   declaredIcon: icon,
@@ -236,7 +240,9 @@ export function auditTelemetryGaps(discoveredTags: string[]): TelemetryGap[] {
     'agent_state', 'conversation_title', 'model', 'context_window', 'cost', 'total_usd', 'subagent_usd',
     'estimated', 'quota', 'subagents', 'vcs', 'vim', 'voice', 'audio', 'mic_serve',
     'credits', 'dangerously_skip_permissions', 'task_count', 'plan_tier', 'editor_mode',
-    'tool_confirmation_pending', 'cycle_mode', 'pending_input_count', 'battle'
+    'tool_confirmation_pending', 'cycle_mode', 'pending_input_count', 'battle',
+    'banked_resets', 'product', 'total_output_tokens', 'cache_creation_input_tokens',
+    'remaining_percentage', 'reset_time'
   ];
 
   const gaps: TelemetryGap[] = [];

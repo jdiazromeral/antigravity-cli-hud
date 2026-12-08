@@ -237,6 +237,9 @@ export const SKILL_ICONS: Record<string, string> = {
   'mcp-app-development': '🧰',
   'migrate-agent-settings': '🚚',
   'native_swarm': '🐝',
+  'native_swarm_coordination': '🐝',
+  'orca-cli': '🐋',
+  'orchestration': '🎼',
   'swarm': '🐝',
   'swarm_monitor': '⏱️',
   'swarm_narrator': '🎙️',
@@ -287,7 +290,7 @@ export function formatOsc8Link(filePath: string, displayText: string, enabled: b
 // HUD LAYOUT CONFIGURATION
 // Default layout matrix and budget ceilings.
 // Custom overrides can be placed in ~/.gemini/hud_config.json
-// Available blocks: 'state', 'mode', 'battle', 'effort', 'model', 'sandbox', 'permissions', 'workspace', 'git', 'artifacts', 'ctx', '5h', 'weekly', 'cost', 'tasks', 'subagents', 'tool', 'transcript', 'mcp', 'rules', 'plugins', 'session_time', 'title'
+// Available blocks: 'state', 'mode', 'battle', 'effort', 'model', 'sandbox', 'permissions', 'workspace', 'git', 'artifacts', 'ctx', '5h', 'weekly', 'resets', 'cost', 'tasks', 'subagents', 'tool', 'transcript', 'mcp', 'rules', 'plugins', 'session_time', 'title', 'swarm'
 // ============================================================================
 export interface CustomBlockConfig {
   title?: string;
@@ -366,7 +369,7 @@ export const DEFAULT_HUD_CONFIG: {
     large: [
       ['state', 'mode', 'battle', 'voice', 'model', 'effort', 'skill', 'version', 'plan', 'permissions'],
       ['workspace', 'sandbox', 'cache', 'ctx'],
-      ['steps', 'cost', '5h', 'weekly'],
+      ['steps', 'cost', '5h', 'weekly', 'resets'],
       ['tasks', 'subagents', 'tool'],
       ['artifacts'],
       ['looper'],
@@ -376,7 +379,7 @@ export const DEFAULT_HUD_CONFIG: {
     medium: [
       ['state', 'mode', 'battle', 'voice', 'model', 'effort', 'skill', 'permissions'],
       ['workspace', 'sandbox', 'cache', 'ctx'],
-      ['steps', 'cost', '5h', 'weekly'],
+      ['steps', 'cost', '5h', 'weekly', 'resets'],
       ['tasks', 'subagents', 'tool'],
       ['artifacts'],
       ['looper'],
@@ -387,7 +390,7 @@ export const DEFAULT_HUD_CONFIG: {
       ['state', 'mode', 'battle', 'voice', 'model', 'effort', 'skill', 'permissions'],
       ['workspace', 'sandbox'],
       ['cache', 'ctx'],
-      ['steps', 'cost', '5h', 'weekly'],
+      ['steps', 'cost', '5h', 'weekly', 'resets'],
       ['tasks', 'subagents', 'tool'],
       ['artifacts'],
       ['looper'],
@@ -551,6 +554,7 @@ export function formatMetrics(metrics: ParsedMetrics, width: number = 80, config
   const modeColors: Record<string, string> = {
     'request-review': `${colors.yellow}🟡 request-review${colors.reset}`,
     'accept-edits': `${colors.green}🟢 accept-edits${colors.reset}`,
+    'auto': `${colors.cyan}⚡ auto${colors.reset}`,
     'plan': `${colors.blue}🔵 plan${colors.reset}`
   };
   
@@ -564,13 +568,19 @@ export function formatMetrics(metrics: ParsedMetrics, width: number = 80, config
     const color = m === 'I' ? colors.yellow : (m === 'V' ? colors.blue : colors.cyan);
     vimBadge = ` ${color}${icon}${colors.reset}`;
   }
-  const modeStr = (modeColors[metrics.executionMode] || `${colors.yellow}🟡 request-review${colors.reset}`) + vimBadge;
+  const fallbackModeStr = metrics.executionMode && metrics.executionMode.trim()
+    ? `${colors.yellow}🟡 ${metrics.executionMode.trim()}${colors.reset}`
+    : `${colors.yellow}🟡 request-review${colors.reset}`;
+  const modeStr = (modeColors[metrics.executionMode] || fallbackModeStr) + vimBadge;
 
   const effortColors: Record<string, string> = {
     'low': `${colors.green}󰾆 low${colors.reset}`,
     'normal': `${colors.yellow}󰾆 normal${colors.reset}`,
+    'medium': `${colors.yellow}󰾆 medium${colors.reset}`,
     'high': `${colors.red}󰾆 high${colors.reset}`,
-    'epic': `${colors.red}${colors.bold}󰾆 epic${colors.reset}`
+    'xhigh': `${colors.magenta}${colors.bold}󰾆 xhigh${colors.reset}`,
+    'epic': `${colors.red}${colors.bold}󰾆 epic${colors.reset}`,
+    'max': `${colors.red}${colors.bold}󰾆 max${colors.reset}`
   };
   const eff = (metrics.effort || 'normal').toLowerCase();
   const effortStr = `Effort: ${effortColors[eff] || effortColors['normal']}`;
@@ -672,6 +682,14 @@ export function formatMetrics(metrics: ParsedMetrics, width: number = 80, config
     cache: metrics.cacheTokens > 0 ? `⚡ Cache: ${colors.cyan}${formatTokenCount(metrics.cacheTokens)}${colors.reset}` : '',
     '5h': `🕒 5h: ${q5Bar}  ${q5Color}${metrics.quota5h}%${colors.reset} (${formatTime(metrics.quota5hResetSeconds)})`,
     weekly: `🕒 Weekly: ${qWBar}  ${qWColor}${metrics.quotaWeekly}%${colors.reset} (${formatTime(metrics.quotaWeeklyResetSeconds)})`,
+    resets: (() => {
+      if (!metrics.bankedResets || metrics.bankedResets.totalRemaining <= 0) return '';
+      const { claimableCount, totalRemaining } = metrics.bankedResets;
+      if (claimableCount > 0) {
+        return `🔋 Resets: ${colors.green}${claimableCount}/${totalRemaining} ready${colors.reset}`;
+      }
+      return `🔋 Resets: ${colors.dim}0/${totalRemaining}${colors.reset}`;
+    })(),
     credits: metrics.credits !== undefined ? `\uF155 AI Credits: ${colors.yellow}${metrics.credits}${colors.reset}` : '',
     apiKey: metrics.isApiKey ? `${colors.yellow}🔑 [API Key]${colors.reset}` : '',
     cost: (() => {
@@ -858,9 +876,10 @@ export function formatMetrics(metrics: ParsedMetrics, width: number = 80, config
     const depth = typeof s.depth === 'number' && s.depth > 0 ? s.depth : 0;
     const prefix = depth > 0 ? '  '.repeat(depth) + '↳ ' : '';
     const idStr = s.conversationId ? ` ${colors.dim}[id:${s.conversationId.substring(0, 6)}]${colors.reset}` : '';
+    const modelStr = (!isNarrow && s.model) ? ` ${colors.dim}[${s.model}]${colors.reset}` : '';
     const costStr = (typeof s.totalUsd === 'number' && s.totalUsd > 0) ? ` ${colors.dim}[${formatCostAmount(s.totalUsd)}]${colors.reset}` : '';
     const icon = SUBAGENT_ICONS[s.name.toLowerCase()] ? `${SUBAGENT_ICONS[s.name.toLowerCase()]} ` : '';
-    return `${prefix}${icon}${s.name}${idStr} [${statusColor}${statusLabel}${colors.reset}] (${shortRole})${costStr}`;
+    return `${prefix}${icon}${s.name}${idStr} [${statusColor}${statusLabel}${colors.reset}] (${shortRole})${modelStr}${costStr}`;
   });
   const chunkedSubagents = calculateStackedChunks(subStrs, 3);
 
@@ -1010,6 +1029,9 @@ export function formatMetrics(metrics: ParsedMetrics, width: number = 80, config
   if (hudConfig.autoHideEmptyBlocks) {
     if (!metrics.battle) {
       activeLayout = activeLayout.map(row => row.filter(k => k !== 'battle'));
+    }
+    if (!metrics.bankedResets || metrics.bankedResets.totalRemaining <= 0) {
+      activeLayout = activeLayout.map(row => row.filter(k => k !== 'resets'));
     }
     if (!metrics.swarm || metrics.swarm.totalTasks === 0) {
       activeLayout = activeLayout.map(row => row.filter(k => k !== 'swarm'));

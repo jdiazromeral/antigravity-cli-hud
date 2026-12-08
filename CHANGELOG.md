@@ -5,6 +5,20 @@ All notable changes to the **Antigravity HUD Plugin** will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.0] - 2026-12-08
+
+### Added
+- **Antigravity CLI v1.5.26 Telemetry Schema Parity**: Added full parsing support for `banked_resets` (`StatusLineBankedResets`), `product`, `subagents[].model`, `context_window.total_output_tokens`, `context_window.remaining_percentage`, `context_window.current_usage.{input_tokens, output_tokens, cache_creation_input_tokens}`, `workspace.current_dir`, and `quota[].reset_time`.
+- **Banked Resets Block (`'resets'`)**: Added auto-hiding `'resets'` statusline block (`🔋 Resets: N/M ready`) to `DEFAULT_HUD_CONFIG` layouts when banked quota resets are available.
+- **Official `agy usage --json` Quota Hydration**: Upgraded background fallback quota fetching from `agy -p /quota --output-format json` to `agy usage --json` (introduced in `agy 1.5.22`), with `extractQuotaBucketFromCache()` supporting both `command.data.groups[].buckets[]` and legacy flat quota caches plus ISO `reset_time` countdown calculation.
+- **Expanded Mode & Effort Badges**: Added `'auto'` mode (`⚡ auto`), wired `cycle_mode` fallback into `executionMode`, and expanded reasoning effort badges to cover `low`, `medium`/`normal`, `high`, `xhigh`, and `max`/`epic`.
+- **Subagent Model Badges**: Displays active subagent model names (`[Gemini 4 Flash]`) alongside roles on wide terminals.
+- **Skill Icon Branding & Cross-Tool Discovery**: Branded `native_swarm_coordination` (`🐝`), `orca-cli` (`🐋`), and `orchestration` (`🎼`) in `SKILL_ICONS`. Extended `auditMissingSkillIcons()` to scan `~/.gemini/config/skills` and `~/.agents/skills` with cross-directory deduplication, and expanded `auditTelemetryGaps()` to track all new `1.5.26` fields.
+
+### Fixed
+- **`StatusLineAgent` Object Parsing**: Fixed `agent` payload parsing to accept Go's `{ name: string }` struct in addition to legacy string values (previously fell back to default agent name on object payloads).
+- **Numeric `battle.focused_arm` Parsing**: Fixed `battle.focused_arm` to accept Go's `int` wire type as well as strings (previously dropped numeric arm indices).
+
 ## [1.6.0] - 2026-11-21
 
 ### Added

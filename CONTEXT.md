@@ -10,3 +10,4 @@
 - **Swarm Board State**: The telemetry captured in `swarm_view/view.json` (narrator) or `.system_generated/swarm/plan.json` (coordinator) tracking active tasks, goal titles, and workstream statuses.
 - **Context Usage**: The fraction/tokens used by the agent in the current context window.
 - **Quota**: The user's rate limits and usage for the current AI model.
+- **Banked Resets**: Claimable quota resets exposed via `StatusLineBankedResets` (`total_remaining`, `claimable_count`, `soonest_expire_time`).

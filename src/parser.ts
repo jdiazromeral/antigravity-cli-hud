@@ -5,23 +5,33 @@ export interface AntigravityPayload {
   tool_confirmation_pending?: boolean | undefined;
   pending_input_count?: number | undefined;
   cycle_mode?: string | undefined;
-  battle?: { status: string; focused_arm?: string | undefined; } | undefined;
+  battle?: { status: string; focused_arm?: number | string | undefined; } | undefined;
+  banked_resets?: {
+    total_remaining?: number | undefined;
+    claimable_count?: number | undefined;
+    soonest_expire_time?: string | undefined;
+  } | undefined;
   context_window?: {
     used_percentage: number;
     total_input_tokens: number;
+    total_output_tokens?: number | undefined;
     context_window_size?: number | undefined;
+    remaining_percentage?: number | undefined;
     current_usage?: {
+      input_tokens?: number | undefined;
+      output_tokens?: number | undefined;
+      cache_creation_input_tokens?: number | undefined;
       cache_read_input_tokens: number;
     } | undefined;
   } | undefined;
   quota?: {
-    "gemini-weekly"?: { remaining_fraction: number; reset_in_seconds?: number | undefined; remaining_amount?: number | undefined; disabled?: boolean | undefined } | undefined;
-    "gemini-5h"?: { remaining_fraction: number; reset_in_seconds?: number | undefined; remaining_amount?: number | undefined; disabled?: boolean | undefined } | undefined;
-    "3p-weekly"?: { remaining_fraction: number; reset_in_seconds?: number | undefined; remaining_amount?: number | undefined; disabled?: boolean | undefined } | undefined;
-    "3p-5h"?: { remaining_fraction: number; reset_in_seconds?: number | undefined; remaining_amount?: number | undefined; disabled?: boolean | undefined } | undefined;
-    [key: string]: { remaining_fraction?: number | undefined; reset_in_seconds?: number | undefined; remaining_amount?: number | undefined; disabled?: boolean | undefined } | undefined;
+    "gemini-weekly"?: { remaining_fraction: number; reset_in_seconds?: number | undefined; reset_time?: string | undefined; remaining_amount?: number | undefined; disabled?: boolean | undefined } | undefined;
+    "gemini-5h"?: { remaining_fraction: number; reset_in_seconds?: number | undefined; reset_time?: string | undefined; remaining_amount?: number | undefined; disabled?: boolean | undefined } | undefined;
+    "3p-weekly"?: { remaining_fraction: number; reset_in_seconds?: number | undefined; reset_time?: string | undefined; remaining_amount?: number | undefined; disabled?: boolean | undefined } | undefined;
+    "3p-5h"?: { remaining_fraction: number; reset_in_seconds?: number | undefined; reset_time?: string | undefined; remaining_amount?: number | undefined; disabled?: boolean | undefined } | undefined;
+    [key: string]: { remaining_fraction?: number | undefined; reset_in_seconds?: number | undefined; reset_time?: string | undefined; remaining_amount?: number | undefined; disabled?: boolean | undefined } | undefined;
   } | undefined;
-  subagents?: Array<{ name: string; role: string; status: string; depth?: number | undefined; conversation_id?: string | undefined; log_uri?: string | undefined }> | undefined;
+  subagents?: Array<{ name: string; role?: string | undefined; model?: string | undefined; status: string; depth?: number | undefined; conversation_id?: string | undefined; log_uri?: string | undefined }> | undefined;
   tool_info?: {
     name: string;
     summary?: string | undefined;
@@ -34,7 +44,7 @@ export interface AntigravityPayload {
   task_count?: number | undefined;
   sandbox?: { enabled: boolean; allow_network?: boolean | undefined } | undefined;
   model?: { id?: string | undefined; display_name: string; effort?: string | undefined } | undefined;
-  workspace?: { project_dir: string } | undefined;
+  workspace?: { current_dir?: string | undefined; project_dir?: string | undefined } | undefined;
   exceeds_200k_tokens?: boolean | undefined;
   version?: string | undefined;
   email?: string | undefined;
@@ -48,7 +58,8 @@ export interface AntigravityPayload {
   transcript_path?: string | undefined;
   effort?: string | undefined;
   mode?: string | undefined;
-  agent?: string | undefined;
+  agent?: string | { name?: string | undefined } | undefined;
+  product?: string | undefined;
   step_count?: number | undefined;
   step_index?: number | undefined;
   max_steps?: number | undefined;
@@ -145,9 +156,16 @@ export interface SwarmInfo {
   threadsCount: number;
 }
 
+export interface BankedResetsInfo {
+  totalRemaining: number;
+  claimableCount: number;
+  soonestExpireTime?: string | undefined;
+}
+
 export interface SubagentInfo {
   name: string;
   role: string;
+  model?: string | undefined;
   status: string;
   depth?: number | undefined;
   conversationId?: string | undefined;
@@ -250,6 +268,12 @@ export interface ParsedMetrics {
   quotaWeeklyDisabled?: boolean | undefined;
   quota5hRemainingAmount?: number | undefined;
   quota5hDisabled?: boolean | undefined;
+  product?: string | undefined;
+  bankedResets?: BankedResetsInfo | undefined;
+  totalOutputTokens?: number | undefined;
+  cacheCreationTokens?: number | undefined;
+  remainingContextPercentage?: number | undefined;
+  workspaceCurrentDir?: string | undefined;
 }
 
 interface TranscriptCacheEntry {
@@ -258,6 +282,56 @@ interface TranscriptCacheEntry {
 }
 
 const transcriptStepCache = new Map<string, TranscriptCacheEntry>();
+
+interface QuotaBucketCandidate {
+  remaining_fraction?: number | undefined;
+  reset_in_seconds?: number | undefined;
+  reset_time?: string | undefined;
+  remaining_amount?: number | undefined;
+  disabled?: boolean | undefined;
+}
+
+export function extractQuotaBucketFromCache(cacheData: unknown, key: string): QuotaBucketCandidate | undefined {
+  if (!cacheData || typeof cacheData !== 'object' || Array.isArray(cacheData)) {
+    return undefined;
+  }
+  const obj = cacheData as Record<string, unknown>;
+
+  // 1. agy 1.5.22+ `agy usage --json` structure: command.data.groups[].buckets[]
+  const command = obj.command;
+  if (command && typeof command === 'object' && !Array.isArray(command)) {
+    const dataObj = (command as Record<string, unknown>).data;
+    if (dataObj && typeof dataObj === 'object' && !Array.isArray(dataObj)) {
+      const groups = (dataObj as Record<string, unknown>).groups;
+      if (Array.isArray(groups)) {
+        for (const group of groups) {
+          if (!group || typeof group !== 'object' || Array.isArray(group)) continue;
+          const buckets = (group as Record<string, unknown>).buckets;
+          if (!Array.isArray(buckets)) continue;
+          for (const bucket of buckets) {
+            if (bucket && typeof bucket === 'object' && !Array.isArray(bucket)) {
+              const b = bucket as Record<string, unknown>;
+              if (b.id === key) {
+                return b as QuotaBucketCandidate;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // 2. Legacy flat `{ quota: { [key]: ... } }` structure
+  const legacyQuota = obj.quota;
+  if (legacyQuota && typeof legacyQuota === 'object' && !Array.isArray(legacyQuota)) {
+    const candidate = (legacyQuota as Record<string, unknown>)[key];
+    if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+      return candidate as QuotaBucketCandidate;
+    }
+  }
+
+  return undefined;
+}
 
 function isSafeIdentifier(id: unknown): id is string {
   return typeof id === 'string' && /^[a-zA-Z0-9_-]+$/.test(id) && !id.includes('..') && !id.includes('/') && !id.includes('\\');
@@ -381,16 +455,14 @@ export async function parseStream(stream: NodeJS.ReadableStream): Promise<Parsed
       try {
         if (fs.existsSync(quotaCacheFile)) {
           const cacheRaw = fs.readFileSync(quotaCacheFile, 'utf8');
-          const cacheData = JSON.parse(cacheRaw);
-          if (cacheData && cacheData.quota && cacheData.quota[key]) {
-            q = cacheData.quota[key];
-          }
+          const cacheData: unknown = JSON.parse(cacheRaw);
+          q = extractQuotaBucketFromCache(cacheData, key);
         }
       } catch (e) {
         // Silently ignore cache read errors
       }
       
-      // Asynchronously fetch quota using the new 1.1.11 non-interactive print mode
+      // Asynchronously fetch quota using the agy 1.5.22+ `agy usage --json` subcommand
       try {
          const fileStat = fs.existsSync(quotaCacheFile) ? fs.statSync(quotaCacheFile) : null;
          const isStale = !fileStat || (Date.now() - fileStat.mtimeMs > 60000); // 1 minute cache
@@ -400,7 +472,7 @@ export async function parseStream(stream: NodeJS.ReadableStream): Promise<Parsed
            fs.writeFileSync(quotaCacheFile, fs.existsSync(quotaCacheFile) ? fs.readFileSync(quotaCacheFile, 'utf8') : '{}', { mode: 0o600 });
            
            const outFd = fs.openSync(quotaCacheFile, 'w');
-           const subprocess = cp.spawn('agy', ['-p', '/quota', '--output-format', 'json'], {
+           const subprocess = cp.spawn('agy', ['usage', '--json'], {
              detached: true,
              stdio: ['ignore', outFd, 'ignore']
            });
@@ -410,7 +482,13 @@ export async function parseStream(stream: NodeJS.ReadableStream): Promise<Parsed
     }
 
     if (!q || typeof q !== 'object' || Array.isArray(q)) return { percent: 0, resetSeconds: 0 };
-    const resetSeconds = typeof q.reset_in_seconds === 'number' && q.reset_in_seconds > 0 ? q.reset_in_seconds : 0;
+    let resetSeconds = typeof q.reset_in_seconds === 'number' && q.reset_in_seconds > 0 ? q.reset_in_seconds : 0;
+    if (resetSeconds <= 0 && typeof q.reset_time === 'string' && q.reset_time.trim()) {
+      const parsedResetMs = Date.parse(q.reset_time);
+      if (!isNaN(parsedResetMs)) {
+        resetSeconds = Math.max(0, Math.round((parsedResetMs - Date.now()) / 1000));
+      }
+    }
     const remFrac = typeof q.remaining_fraction === 'number' ? q.remaining_fraction : 1;
     const percent = resetSeconds <= 0 ? 0 : Math.max(0, Math.min(100, Math.round((1 - remFrac) * 100)));
     const remainingAmount = typeof q.remaining_amount === 'number' ? q.remaining_amount : undefined;
@@ -504,15 +582,13 @@ export async function parseStream(stream: NodeJS.ReadableStream): Promise<Parsed
             }
           } catch (e) {
             // If not inside a git repo, use the activeWorkspaceRepos
-            if (activeWorkspaceRepos.length > 0) {
-              for (const p of activeWorkspaceRepos) {
-                 try {
-                   const b = cp.execSync('git rev-parse --abbrev-ref HEAD', { cwd: p, stdio: 'pipe', timeout: 200 }).toString().trim();
-                   const cDir = cp.execSync('git rev-parse --git-common-dir', { cwd: p, stdio: 'pipe', timeout: 200 }).toString().trim();
-                   const r = path.basename(path.dirname(path.resolve(p, cDir)));
-                   gitBranches.push({ name: r, branch: b, path: path.resolve(p) });
-                 } catch(err) {}
-              }
+            for (const p of activeWorkspaceRepos) {
+              try {
+                const b = cp.execSync('git rev-parse --abbrev-ref HEAD', { cwd: p, stdio: 'pipe', timeout: 200 }).toString().trim();
+                const cDir = cp.execSync('git rev-parse --git-common-dir', { cwd: p, stdio: 'pipe', timeout: 200 }).toString().trim();
+                const r = path.basename(path.dirname(path.resolve(p, cDir)));
+                gitBranches.push({ name: r, branch: b, path: path.resolve(p) });
+              } catch(err) {}
             }
           }
         }
@@ -676,8 +752,10 @@ export async function parseStream(stream: NodeJS.ReadableStream): Promise<Parsed
     }
   }
 
-  let executionMode = typeof parsed.mode === 'string' ? parsed.mode : 'request-review';
-  if (!parsed.mode) {
+  let executionMode = typeof parsed.mode === 'string'
+    ? parsed.mode
+    : (typeof parsed.cycle_mode === 'string' && parsed.cycle_mode.trim() ? parsed.cycle_mode.trim() : 'request-review');
+  if (!parsed.mode && !parsed.cycle_mode) {
     try {
       const settingsFile = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'settings.json');
       if (fs.existsSync(settingsFile)) {
@@ -711,14 +789,22 @@ export async function parseStream(stream: NodeJS.ReadableStream): Promise<Parsed
     }
   }
 
-  let effort = typeof parsed.effort === 'string' ? parsed.effort : 'normal';
+  let effort = typeof parsed.effort === 'string' ? parsed.effort : (rawModelEffort || 'normal');
   const lModel = modelName.toLowerCase();
-  if (lModel.includes('(epic)')) effort = 'epic';
+  if (lModel.includes('(max)')) effort = 'max';
+  else if (lModel.includes('(xhigh)')) effort = 'xhigh';
+  else if (lModel.includes('(epic)')) effort = 'epic';
   else if (lModel.includes('(high)')) effort = 'high';
+  else if (lModel.includes('(medium)')) effort = 'medium';
   else if (lModel.includes('(normal)')) effort = 'normal';
   else if (lModel.includes('(low)')) effort = 'low';
   const defaultAgent = process.env.AGY_AGENT_NAME || process.env.AGENT_NAME || 'TARS';
-  const agentName = typeof parsed.agent === 'string' ? parsed.agent : defaultAgent;
+  let agentName = defaultAgent;
+  if (typeof parsed.agent === 'string' && parsed.agent.trim()) {
+    agentName = parsed.agent;
+  } else if (parsed.agent && typeof parsed.agent === 'object' && !Array.isArray(parsed.agent) && typeof parsed.agent.name === 'string' && parsed.agent.name.trim()) {
+    agentName = parsed.agent.name.trim();
+  }
 
   const toolInfoObj = (parsed.tool_info && typeof parsed.tool_info === 'object' && !Array.isArray(parsed.tool_info) && typeof parsed.tool_info.name === 'string') ? parsed.tool_info : undefined;
 
@@ -861,6 +947,7 @@ export async function parseStream(stream: NodeJS.ReadableStream): Promise<Parsed
     parsedSubagents.push({
       name: typeof s.name === 'string' ? s.name : 'Unknown Subagent',
       role: typeof s.role === 'string' ? s.role : 'Worker',
+      model: typeof s.model === 'string' && s.model.trim() ? s.model.trim() : undefined,
       status: typeof s.status === 'string' ? s.status : 'working',
       depth: typeof s.depth === 'number' && s.depth >= 0 ? s.depth : 0,
       conversationId: typeof s.conversation_id === 'string' ? s.conversation_id : undefined,
@@ -912,6 +999,39 @@ export async function parseStream(stream: NodeJS.ReadableStream): Promise<Parsed
 
   const rawCacheTokens = parsed.context_window?.current_usage?.cache_read_input_tokens;
   const cacheTokens = typeof rawCacheTokens === 'number' && rawCacheTokens > 0 ? rawCacheTokens : 0;
+
+  const rawOutputTokens = parsed.context_window?.total_output_tokens;
+  const totalOutputTokens = typeof rawOutputTokens === 'number' && rawOutputTokens > 0 ? rawOutputTokens : undefined;
+
+  const rawCacheCreationTokens = parsed.context_window?.current_usage?.cache_creation_input_tokens;
+  const cacheCreationTokens = typeof rawCacheCreationTokens === 'number' && rawCacheCreationTokens > 0 ? rawCacheCreationTokens : undefined;
+
+  const rawRemainingPct = parsed.context_window?.remaining_percentage;
+  const remainingContextPercentage = typeof rawRemainingPct === 'number' && !isNaN(rawRemainingPct)
+    ? Math.max(0, Math.min(100, Math.round(rawRemainingPct)))
+    : undefined;
+
+  const workspaceCurrentDir = (parsed.workspace && typeof parsed.workspace === 'object' && !Array.isArray(parsed.workspace) && typeof parsed.workspace.current_dir === 'string' && parsed.workspace.current_dir.trim())
+    ? parsed.workspace.current_dir.trim()
+    : undefined;
+
+  const product = typeof parsed.product === 'string' && parsed.product.trim() ? parsed.product.trim() : undefined;
+
+  let bankedResets: BankedResetsInfo | undefined = undefined;
+  if (parsed.banked_resets && typeof parsed.banked_resets === 'object' && !Array.isArray(parsed.banked_resets)) {
+    const br = parsed.banked_resets;
+    const hasTotal = typeof br.total_remaining === 'number' && !isNaN(br.total_remaining);
+    const hasClaimable = typeof br.claimable_count === 'number' && !isNaN(br.claimable_count);
+    if (hasTotal || hasClaimable) {
+      bankedResets = {
+        totalRemaining: hasTotal ? Math.max(0, br.total_remaining!) : 0,
+        claimableCount: hasClaimable ? Math.max(0, br.claimable_count!) : 0,
+        soonestExpireTime: typeof br.soonest_expire_time === 'string' && br.soonest_expire_time.trim()
+          ? br.soonest_expire_time.trim()
+          : undefined
+      };
+    }
+  }
 
   const rawCtxSize = parsed.context_window?.context_window_size;
   const contextWindowSize = (typeof rawCtxSize === 'number' && rawCtxSize > 0) ? rawCtxSize : ((typeof parsed.max_context_tokens === 'number' && parsed.max_context_tokens > 0) ? parsed.max_context_tokens : 1048576);
@@ -1321,10 +1441,16 @@ export async function parseStream(stream: NodeJS.ReadableStream): Promise<Parsed
   const toolConfirmationPending = typeof parsed.tool_confirmation_pending === 'boolean' ? parsed.tool_confirmation_pending : undefined;
   const pendingInputCount = typeof parsed.pending_input_count === 'number' ? parsed.pending_input_count : undefined;
   const cycleMode = typeof parsed.cycle_mode === 'string' ? parsed.cycle_mode : undefined;
+  const rawFocusedArm = parsed.battle && typeof parsed.battle === 'object' && !Array.isArray(parsed.battle)
+    ? parsed.battle.focused_arm
+    : undefined;
+  const normalizedFocusedArm = typeof rawFocusedArm === 'string' && rawFocusedArm.trim()
+    ? rawFocusedArm
+    : (typeof rawFocusedArm === 'number' && !isNaN(rawFocusedArm) ? String(rawFocusedArm) : undefined);
   const battle = (parsed.battle && typeof parsed.battle === 'object' && !Array.isArray(parsed.battle) && typeof parsed.battle.status === 'string')
     ? {
         status: parsed.battle.status,
-        focused_arm: typeof parsed.battle.focused_arm === 'string' ? parsed.battle.focused_arm : undefined
+        focused_arm: normalizedFocusedArm
       }
     : undefined;
 
@@ -1400,6 +1526,12 @@ export async function parseStream(stream: NodeJS.ReadableStream): Promise<Parsed
     quotaWeeklyRemainingAmount: qWeeklyObj.remainingAmount,
     quotaWeeklyDisabled: qWeeklyObj.disabled,
     quota5hRemainingAmount: q5hObj.remainingAmount,
-    quota5hDisabled: q5hObj.disabled
+    quota5hDisabled: q5hObj.disabled,
+    product,
+    bankedResets,
+    totalOutputTokens,
+    cacheCreationTokens,
+    remainingContextPercentage,
+    workspaceCurrentDir
   };
 }

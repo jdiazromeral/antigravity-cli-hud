@@ -32,7 +32,7 @@ Breakpoints define the terminal width (in columns/characters) at which a specifi
 ### 2. Available Blocks
 You can drag and drop these string keys into any layout array:
 - `'state'`: (🟢 IDLE, 🔵 WORKING, etc.)
-- `'mode'`: The active CLI execution mode (e.g., 🟡 request-review, 🟢 accept-edits)
+- `'mode'`: The active CLI execution mode (e.g., ⚡ auto, 🟡 request-review, 🟢 accept-edits, 🔵 plan)
 - `'model'`: The active AI model.
 - `'sandbox'`: The sandbox security indicator.
 - `'permissions'`: The Danger Mode indicator.
@@ -45,6 +45,7 @@ You can drag and drop these string keys into any layout array:
 - `'voice'`: Experimental voice dictation & microphone server indicator (e.g., `🎙️ Voice: Ready [F5]`, `🔴 🎙️ REC`, `🎙️ Mic: 4713`).
 - `'5h'`: The 5-hour rolling Gemini token quota.
 - `'weekly'`: The weekly rolling Gemini token quota.
+- `'resets'`: Banked quota resets indicator (e.g., `🔋 Resets: 1/3 ready`). Automatically hidden when no banked resets exist.
 - `'apiKey'`: Direct API key badge indicator.
 - `'mcp'`: Active MCP Tool Servers block (e.g. `🔌 MCP: 3 active`).
 - `'rules'`: Active Rules counter block (e.g. `📜 Rules: 3 active`).

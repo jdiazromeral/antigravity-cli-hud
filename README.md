@@ -143,7 +143,13 @@ npm run sync
 
 For full release history and version details, see the **[CHANGELOG.md](CHANGELOG.md)**.
 
-### Latest Updates (v1.6.0)
+### Latest Updates (v1.7.0)
+- **Antigravity CLI v1.5.26 Telemetry Parity & Bug Fixes**: Fixed live type mismatches for `StatusLineAgent` (`{ name }` object) and numeric `battle.focused_arm`. Added full schema parity for `banked_resets`, `product`, `subagents[].model`, `total_output_tokens`, `remaining_percentage`, `cache_creation_input_tokens`, `workspace.current_dir`, and `quota[].reset_time`.
+- **Banked Resets Block (`'resets'`) & Expanded Mode/Effort Badges**: Added auto-hiding `🔋 Resets: N/M ready` block, added `⚡ auto` mode with `cycle_mode` fallback, and mapped all `agy 1.5.20+` reasoning efforts (`low`, `medium`, `high`, `xhigh`, `max`).
+- **Official `agy usage --json` Quota Hydration**: Upgraded background quota cache hydration from `agy -p /quota` to `agy usage --json` with ISO `reset_time` countdown support.
+- **Cross-Tool Skill Branding & Audit Scanner**: Branded `native_swarm_coordination` (`🐝`), `orca-cli` (`🐋`), and `orchestration` (`🎼`) in `SKILL_ICONS` and extended `/hud:audit-agy` to scan `~/.gemini/config/skills` and `~/.agents/skills` with deduplication.
+
+### Previous Updates (v1.6.0)
 - **Native Swarm Telemetry & Status Block (`'swarm'` Block)**: Added `'swarm'` block to Matrix layout engine and telemetry parser. Detects live swarm board state from `swarm_view/view.json` and `.system_generated/swarm/plan.json`, rendering real-time task progress, goal titles, and blocked/failed badges (`🐝 Swarm: [Goal] N/M done [K blocked]`). Automatically hidden when no swarm is active.
 - **Antigravity CLI v1.5.14 Skill Branding Alignment**: Added emoji icon mappings in `SKILL_ICONS` for all 7 newly discovered built-in Antigravity skills: `conversations` (`🗂️`), `mcp-app-development` (`🧰`), `migrate-agent-settings` (`🚚`), `native_swarm` / `swarm` (`🐝`), `swarm_monitor` (`⏱️`), `swarm_narrator` (`🎙️`), and `swarm_pane` (`🖼️`).
 - **Strict Plugin Marketplace Validation**: Added `"version": "1.6.0"` to `plugin.json` for 100% strict compliance with `agy plugin validate --strict` (0 warnings/errors).
@@ -210,6 +216,7 @@ Here are all the available blocks you can slot into your matrix:
 - **`cache`**: Context window caching telemetry (`⚡ Cache: 70k`). Displays how many tokens were read from cache, allowing you to instantly visualize your cost savings. Automatically hides if 0.
 - **`credits`**: AI Credits block. Renders the active credit balance with a distinct Nerd Font icon. Automatically replaces `5h` and `weekly` quotas when pay-as-you-go models are active.
 - **`5h` / `weekly`**: Rolling quota buckets. Shows percentage used and the countdown timer until the quota bucket resets.
+- **`resets`**: Banked quota resets indicator (`🔋 Resets: 1/3 ready`). Automatically hidden when inactive.
 - **`tasks`**: Active asynchronous background processes (shell commands, cron jobs, active timers, or background scripts) spawned by the CLI.
 - **`swarm`**: The active Native Swarm progress indicator (e.g. `🐝 Swarm: [Fix layout] 3/5 done [1 blocked]`). Automatically hidden when no swarm is active.
 - **`subagents`**: Active parallel AI subagents with cost spend attribution (`[id:abc123] [$0.0080]`). Grandchild subagents (depth > 0) are visually nested in a tree hierarchy using `↳` characters. The list dynamically truncates to 3 lines with a hidden counter to preserve vertical layout stability.
