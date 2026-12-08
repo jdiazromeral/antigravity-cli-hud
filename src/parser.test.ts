@@ -1684,6 +1684,141 @@ describe('parseStream', () => {
       }
     });
   });
+
+  describe('agy 1.5.26 telemetry alignment & bug fixes', () => {
+    it('parses StatusLineAgent object { name } as well as legacy string agent', async () => {
+      const payload = {
+        agent_state: 'WORKING',
+        agent: { name: 'Orchestrator' }
+      };
+      const result = await parseStream(Readable.from([JSON.stringify(payload)]));
+      expect(result.agentName).toBe('Orchestrator');
+    });
+
+    it('parses numeric StatusLineBattle.focused_arm without dropping it', async () => {
+      const payload = {
+        agent_state: 'WORKING',
+        battle: {
+          status: 'active',
+          focused_arm: 1
+        }
+      };
+      const result = await parseStream(Readable.from([JSON.stringify(payload)]));
+      expect(result.battle).toEqual({
+        status: 'active',
+        focused_arm: '1'
+      });
+    });
+
+    it('parses banked_resets struct (StatusLineBankedResets)', async () => {
+      const payload = {
+        agent_state: 'IDLE',
+        banked_resets: {
+          total_remaining: 3,
+          claimable_count: 1,
+          soonest_expire_time: '2026-12-15T12:00:00Z'
+        }
+      };
+      const result = await parseStream(Readable.from([JSON.stringify(payload)]));
+      expect(result.bankedResets).toEqual({
+        totalRemaining: 3,
+        claimableCount: 1,
+        soonestExpireTime: '2026-12-15T12:00:00Z'
+      });
+    });
+
+    it('parses product, subagent model, extended context_window fields, and workspace.current_dir', async () => {
+      const payload = {
+        agent_state: 'WORKING',
+        product: 'cli',
+        workspace: {
+          current_dir: '/repo/packages/app',
+          project_dir: '/repo'
+        },
+        context_window: {
+          total_input_tokens: 50000,
+          total_output_tokens: 8500,
+          context_window_size: 1000000,
+          used_percentage: 5,
+          remaining_percentage: 95,
+          current_usage: {
+            input_tokens: 12000,
+            output_tokens: 1500,
+            cache_creation_input_tokens: 4000,
+            cache_read_input_tokens: 30000
+          }
+        },
+        subagents: [
+          { name: 'research', role: 'Scout', model: 'Gemini 4 Flash', status: 'working' }
+        ]
+      };
+      const result = await parseStream(Readable.from([JSON.stringify(payload)]));
+      expect(result.product).toBe('cli');
+      expect(result.workspaceCurrentDir).toBe('/repo/packages/app');
+      expect(result.totalOutputTokens).toBe(8500);
+      expect(result.remainingContextPercentage).toBe(95);
+      expect(result.cacheCreationTokens).toBe(4000);
+      expect(result.subagents[0]?.model).toBe('Gemini 4 Flash');
+    });
+
+    it('wires cycle_mode into executionMode when mode is omitted and resolves model.effort', async () => {
+      const payload = {
+        agent_state: 'WORKING',
+        cycle_mode: 'auto',
+        model: {
+          id: 'gemini-4-neon',
+          display_name: 'Gemini 4 Neon',
+          effort: 'xhigh'
+        }
+      };
+      const result = await parseStream(Readable.from([JSON.stringify(payload)]));
+      expect(result.executionMode).toBe('auto');
+      expect(result.effort).toBe('xhigh');
+    });
+
+    it('hydrates quota buckets from agy usage --json cache format and computes reset seconds from reset_time', async () => {
+      const geminiDir = path.join(os.homedir(), '.gemini');
+      fs.mkdirSync(geminiDir, { recursive: true });
+      const futureReset = new Date(Date.now() + 3600 * 1000).toISOString();
+      const cacheFile = path.join(geminiDir, 'hud_quota.cache');
+      fs.writeFileSync(cacheFile, JSON.stringify({
+        status: 'SUCCESS',
+        command: {
+          name: 'usage',
+          data: {
+            groups: [
+              {
+                name: 'Gemini Models',
+                buckets: [
+                  {
+                    id: 'gemini-weekly',
+                    remaining_fraction: 0.75,
+                    reset_time: futureReset
+                  },
+                  {
+                    id: 'gemini-5h',
+                    remaining_fraction: 0.9,
+                    reset_time: futureReset
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }), 'utf8');
+
+      // Include credits so isApiKey stays false while quota is absent and hydrated from cache
+      const payload = {
+        agent_state: 'IDLE',
+        model: { display_name: 'Gemini 4 Neon' },
+        credits: { balance: 100 }
+      };
+      const result = await parseStream(Readable.from([JSON.stringify(payload)]));
+      expect(result.quotaWeekly).toBe(25);
+      expect(result.quota5h).toBe(10);
+      expect(result.quota5hResetSeconds).toBeGreaterThan(3500);
+    });
+  });
 });
 
 

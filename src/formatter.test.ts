@@ -1458,6 +1458,63 @@ describe('formatMetrics', () => {
       expect(out).not.toContain('🐝 Swarm');
     });
   });
+
+  describe('agy 1.5.26 formatter alignment', () => {
+    it('registers native_swarm_coordination, orca-cli, and orchestration in SKILL_ICONS', () => {
+      expect(SKILL_ICONS['native_swarm_coordination']).toBe('🐝');
+      expect(SKILL_ICONS['orca-cli']).toBe('🐋');
+      expect(SKILL_ICONS['orchestration']).toBe('🎼');
+    });
+
+    it('formats auto mode without falling back to request-review', () => {
+      const metrics: ParsedMetrics = {
+        ...baseMetrics,
+        executionMode: 'auto'
+      };
+      const out = stripAnsi(formatMetrics(metrics));
+      expect(out).toContain('⚡ auto');
+      expect(out).not.toContain('request-review');
+    });
+
+    it('formats expanded agy 1.5.20+ reasoning effort levels (medium, xhigh, max)', () => {
+      const outMedium = stripAnsi(formatMetrics({ ...baseMetrics, effort: 'medium' }));
+      expect(outMedium).toContain('Effort: 󰾆 medium');
+
+      const outXhigh = stripAnsi(formatMetrics({ ...baseMetrics, effort: 'xhigh' }));
+      expect(outXhigh).toContain('Effort: 󰾆 xhigh');
+
+      const outMax = stripAnsi(formatMetrics({ ...baseMetrics, effort: 'max' }));
+      expect(outMax).toContain('Effort: 󰾆 max');
+    });
+
+    it('renders banked resets block when totalRemaining > 0 and auto-hides when inactive', () => {
+      const metricsReady: ParsedMetrics = {
+        ...baseMetrics,
+        bankedResets: {
+          totalRemaining: 3,
+          claimableCount: 1,
+          soonestExpireTime: '2026-12-15T12:00:00Z'
+        }
+      };
+      const outReady = stripAnsi(formatMetrics(metricsReady, 140));
+      expect(outReady).toContain('🔋 Resets: 1/3 ready');
+
+      const outEmpty = stripAnsi(formatMetrics({ ...baseMetrics, bankedResets: undefined }, 140));
+      expect(outEmpty).not.toContain('🔋 Resets:');
+    });
+
+    it('renders subagent model badge when present on wide screens', () => {
+      const metrics: ParsedMetrics = {
+        ...baseMetrics,
+        terminalWidth: 140,
+        subagents: [
+          { name: 'research', role: 'Scout', model: 'Gemini 4 Flash', status: 'working', depth: 0 }
+        ]
+      };
+      const out = stripAnsi(formatMetrics(metrics, 140));
+      expect(out).toContain('[Gemini 4 Flash]');
+    });
+  });
 });
 
 

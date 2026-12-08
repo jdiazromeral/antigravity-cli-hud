@@ -103,6 +103,35 @@ describe('AGY Binary & Telemetry Audit Engine', () => {
     }
   });
 
+  it('deduplicates unregistered skills discovered across multiple search directories', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hud-dedup-skill-test-'));
+    try {
+      const dirA = path.join(tmpDir, 'config-skills');
+      const dirB = path.join(tmpDir, 'agents-skills');
+      const realSkill = path.join(dirB, 'cross-tool-unregistered');
+      fs.mkdirSync(realSkill, { recursive: true });
+      fs.writeFileSync(path.join(realSkill, 'SKILL.md'), '---\nname: cross-tool-unregistered\n---\nTest');
+      fs.mkdirSync(dirA, { recursive: true });
+      fs.symlinkSync(realSkill, path.join(dirA, 'cross-tool-unregistered'), 'dir');
+
+      const missing = auditMissingSkillIcons([dirA, dirB]);
+      const matches = missing.filter(m => m.name === 'cross-tool-unregistered');
+      expect(matches).toHaveLength(1);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('detects agy 1.5.26 telemetry fields (banked_resets, product, total_output_tokens) in auditTelemetryGaps', () => {
+    const discoveredTags = ['banked_resets', 'product', 'total_output_tokens', 'cache_creation_input_tokens'];
+    const gaps = auditTelemetryGaps(discoveredTags);
+
+    expect(gaps.some(g => g.field === 'banked_resets')).toBe(true);
+    expect(gaps.some(g => g.field === 'product')).toBe(true);
+    expect(gaps.some(g => g.field === 'total_output_tokens')).toBe(true);
+    expect(gaps.some(g => g.field === 'cache_creation_input_tokens')).toBe(true);
+  });
+
   it('formats a structured markdown audit report', () => {
     const mockResult: AuditResult = {
       binaryPath: '/test/bin/agy',
