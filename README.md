@@ -143,7 +143,11 @@ npm run sync
 
 For full release history and version details, see the **[CHANGELOG.md](CHANGELOG.md)**.
 
-### Latest Updates (v1.7.0)
+### Latest Updates (v1.8.0)
+- **Native Go Mach-O Struct Reflection (`/hud:audit-agy`)**: `src/audit.ts` now decodes Go `abi.StructType` metadata directly from macOS `agy` binaries (`__go_type` / `__rodata`), automatically flagging any new `types.StatusLine*` fields and Go types with zero static-allowlist blind spots (with graceful fallback on non-Mach-O platforms).
+- **SQLite Spend Ledger Token Expansion (`/hud:stats`)**: Added idempotent schema migration (`output_tokens`, `cache_creation_tokens`) to `~/.gemini/hud_ledger.db`, surfacing Output Tokens and Cache Write Tokens alongside Cache Read Hit Rate.
+
+### Previous Updates (v1.7.0)
 - **Antigravity CLI v1.5.26 Telemetry Parity & Bug Fixes**: Fixed live type mismatches for `StatusLineAgent` (`{ name }` object) and numeric `battle.focused_arm`. Added full schema parity for `banked_resets`, `product`, `subagents[].model`, `total_output_tokens`, `remaining_percentage`, `cache_creation_input_tokens`, `workspace.current_dir`, and `quota[].reset_time`.
 - **Banked Resets Block (`'resets'`) & Expanded Mode/Effort Badges**: Added auto-hiding `🔋 Resets: N/M ready` block, added `⚡ auto` mode with `cycle_mode` fallback, and mapped all `agy 1.5.20+` reasoning efforts (`low`, `medium`, `high`, `xhigh`, `max`).
 - **Official `agy usage --json` Quota Hydration**: Upgraded background quota cache hydration from `agy -p /quota` to `agy usage --json` with ISO `reset_time` countdown support.

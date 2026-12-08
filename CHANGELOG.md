@@ -5,6 +5,12 @@ All notable changes to the **Antigravity HUD Plugin** will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.0] - 2026-12-08
+
+### Added
+- **Native Go Mach-O Struct Reflection in Auditor (`src/audit.ts`)**: Added `reflectGoStatusLineStructs()` to parse 64-bit Mach-O `__go_type` / `__rodata` sections directly from the `agy` binary (zero external dependencies, `BigInt` virtual-address math, automatic `TFlagExtraStar` normalization, and graceful fallback on non-Mach-O binaries). `auditTelemetryGaps()` now automatically discovers any new fields added to `types.StatusLine*` structs (excluding `StatusLineConfig`) without relying solely on a static allowlist.
+- **SQLite Spend Ledger Token Expansion (`src/ledger.ts`)**: Added idempotent `ALTER TABLE` schema migration (`migrateLedgerSchema()`) for `output_tokens` and `cache_creation_tokens` on existing `~/.gemini/hud_ledger.db` databases. `querySpendStats()` now aggregates `totalOutputTokens` and `totalCacheCreationTokens`, and `formatSpendStatsReport()` surfaces Output Tokens and Cache Write Tokens in `/hud:stats`.
+
 ## [1.7.0] - 2026-12-08
 
 ### Added

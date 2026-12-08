@@ -15,6 +15,18 @@ export interface TelemetryGap {
   note?: string;
 }
 
+export interface ReflectedStructField {
+  name: string;
+  goType: string;
+  jsonTag?: string | undefined;
+  jsonName?: string | undefined;
+}
+
+export interface ReflectedStruct {
+  name: string;
+  fields: ReflectedStructField[];
+}
+
 export interface MissingSkillIcon {
   name: string;
   declaredIcon?: string | undefined;
@@ -36,6 +48,7 @@ export interface AuditResult {
   discoveredFlags: string[];
   telemetryStructs: string[];
   telemetryJsonTags: string[];
+  reflectedStructs?: ReflectedStruct[] | undefined;
   telemetryGaps: TelemetryGap[];
   missingSkillIcons: MissingSkillIcon[];
   recommendations: Recommendation[];
@@ -143,6 +156,221 @@ export function extractTelemetryStructsAndTags(stringsList: string[]): { structs
   };
 }
 
+interface MachOSection {
+  name: string;
+  addr: bigint;
+  size: bigint;
+  foff: number;
+}
+
+function readUvarint(buf: Buffer, offset: number): { value: number; next: number } | null {
+  let value = 0;
+  let shift = 0;
+  let idx = offset;
+  while (idx < buf.length && shift < 35) {
+    const b = buf[idx++]!;
+    value |= (b & 0x7f) << shift;
+    if ((b & 0x80) === 0) {
+      return { value, next: idx };
+    }
+    shift += 7;
+  }
+  return null;
+}
+
+function readGoAbiName(buf: Buffer, foff: number | null): { name: string; tag?: string | undefined } | null {
+  if (foff === null || foff < 0 || foff >= buf.length) return null;
+  const flags = buf[foff]!;
+  const nameLenRes = readUvarint(buf, foff + 1);
+  if (!nameLenRes || nameLenRes.value < 0 || nameLenRes.value > 512 || nameLenRes.next + nameLenRes.value > buf.length) {
+    return null;
+  }
+  const name = buf.subarray(nameLenRes.next, nameLenRes.next + nameLenRes.value).toString('utf8');
+  let idx = nameLenRes.next + nameLenRes.value;
+  let tag: string | undefined = undefined;
+  if ((flags & 0x02) !== 0) {
+    const tagLenRes = readUvarint(buf, idx);
+    if (tagLenRes && tagLenRes.value >= 0 && tagLenRes.value <= 512 && tagLenRes.next + tagLenRes.value <= buf.length) {
+      tag = buf.subarray(tagLenRes.next, tagLenRes.next + tagLenRes.value).toString('utf8');
+    }
+  }
+  return { name, tag };
+}
+
+function normalizeGoTypeName(rawName: string, tflag: number): string {
+  // Go abi.TFlagExtraStar (1 << 1) prefixes type names with a synthetic '*'
+  if ((tflag & 0x02) !== 0 && rawName.startsWith('*')) {
+    return rawName.slice(1);
+  }
+  return rawName;
+}
+
+function parseJsonNameFromTag(tag?: string): string | undefined {
+  if (!tag) return undefined;
+  const m = tag.match(/json:"([^"]*)"/);
+  if (!m || !m[1]) return undefined;
+  const first = m[1].split(',')[0]?.trim();
+  if (!first || first === '-') return undefined;
+  return first;
+}
+
+export function reflectGoStatusLineStructs(binPath: string): ReflectedStruct[] {
+  if (!binPath || !fs.existsSync(binPath)) return [];
+
+  let buf: Buffer;
+  try {
+    buf = fs.readFileSync(binPath);
+  } catch {
+    return [];
+  }
+
+  // Require 64-bit little-endian Mach-O header (MH_MAGIC_64 = 0xfeedfacf)
+  if (buf.length < 32 || buf.readUInt32LE(0) !== 0xfeedfacf) {
+    return [];
+  }
+
+  const ncmds = buf.readUInt32LE(16);
+  const sections: MachOSection[] = [];
+  let off = 32;
+
+  for (let i = 0; i < ncmds && off + 8 <= buf.length; i++) {
+    const cmd = buf.readUInt32LE(off);
+    const cmdsize = buf.readUInt32LE(off + 4);
+    if (cmdsize < 8 || off + cmdsize > buf.length) break;
+
+    // LC_SEGMENT_64 = 0x19
+    if (cmd === 0x19 && off + 72 <= buf.length) {
+      const nsects = buf.readUInt32LE(off + 64);
+      let sectOff = off + 72;
+      for (let s = 0; s < nsects && sectOff + 80 <= off + cmdsize; s++) {
+        const sname = buf.subarray(sectOff, sectOff + 16).toString('utf8').replace(/\0+$/, '');
+        const addr = buf.readBigUInt64LE(sectOff + 32);
+        const size = buf.readBigUInt64LE(sectOff + 40);
+        const foff = buf.readUInt32LE(sectOff + 48);
+        sections.push({ name: sname, addr, size, foff });
+        sectOff += 80;
+      }
+    }
+    off += cmdsize;
+  }
+
+  const goTypeSec = sections.find(s => s.name === '__go_type');
+  const rodataSec = sections.find(s => s.name === '__rodata');
+  if (!goTypeSec || !rodataSec) return [];
+
+  const v2f = (vaddr: bigint): number | null => {
+    for (const s of sections) {
+      if (vaddr >= s.addr && vaddr < s.addr + s.size) {
+        return s.foff + Number(vaddr - s.addr);
+      }
+    }
+    return null;
+  };
+
+  const f2v = (foff: number): bigint | null => {
+    for (const s of sections) {
+      const sSize = Number(s.size);
+      if (foff >= s.foff && foff < s.foff + sSize) {
+        return s.addr + BigInt(foff - s.foff);
+      }
+    }
+    return null;
+  };
+
+  const gtStart = goTypeSec.foff;
+  const gtEnd = Math.min(buf.length, goTypeSec.foff + Number(goTypeSec.size));
+  const candidateBases: bigint[] = [goTypeSec.addr, rodataSec.addr];
+
+  const needle = Buffer.from('*types.StatusLine', 'utf8');
+  const seenStructNames = new Set<string>();
+  const results: ReflectedStruct[] = [];
+
+  let searchPos = 0;
+  while (searchPos < buf.length) {
+    const matchPos = buf.indexOf(needle, searchPos);
+    if (matchPos === -1) break;
+    searchPos = matchPos + 1;
+
+    // Locate the Go abi.Name header 2 bytes before the string (1 byte flags + 1 byte len for names < 128 bytes)
+    if (matchPos < 2) continue;
+    const nameFoff = matchPos - 2;
+    const abiName = readGoAbiName(buf, nameFoff);
+    if (!abiName || !/^\*types\.StatusLine[A-Za-z0-9_]+$/.test(abiName.name)) continue;
+
+    const cleanStructName = abiName.name.slice(1);
+    if (seenStructNames.has(cleanStructName)) continue;
+
+    const nameVaddr = f2v(nameFoff);
+    if (nameVaddr === null) continue;
+
+    let decoded = false;
+    for (const baseAddr of candidateBases) {
+      const rel = nameVaddr - baseAddr;
+      if (rel < -0x7fffffffn || rel > 0x7fffffffn) continue;
+
+      const relBuf = Buffer.alloc(4);
+      relBuf.writeInt32LE(Number(rel), 0);
+
+      let scan = gtStart;
+      while (scan < gtEnd) {
+        const hit = buf.indexOf(relBuf, scan);
+        if (hit === -1 || hit >= gtEnd) break;
+        scan = hit + 1;
+
+        const typeFoff = hit - 40;
+        if (typeFoff < gtStart || typeFoff + 80 > buf.length) continue;
+
+        const kind = buf[typeFoff + 23]! & 0x1f;
+        if (kind !== 25) continue; // reflect.Struct = 25
+
+        const fieldsPtr = buf.readBigUInt64LE(typeFoff + 56);
+        const fieldsLen = Number(buf.readBigUInt64LE(typeFoff + 64));
+        const fieldsCap = Number(buf.readBigUInt64LE(typeFoff + 72));
+        if (fieldsLen <= 0 || fieldsLen > 128 || fieldsLen !== fieldsCap) continue;
+
+        const fieldsFoff = v2f(fieldsPtr);
+        if (fieldsFoff === null || fieldsFoff + fieldsLen * 24 > buf.length) continue;
+
+        const fields: ReflectedStructField[] = [];
+        let validFields = true;
+        for (let j = 0; j < fieldsLen; j++) {
+          const fNamePtr = buf.readBigUInt64LE(fieldsFoff + j * 24);
+          const fTypPtr = buf.readBigUInt64LE(fieldsFoff + j * 24 + 8);
+
+          const fNameObj = readGoAbiName(buf, v2f(fNamePtr));
+          const fTypFoff = v2f(fTypPtr);
+          if (!fNameObj || fTypFoff === null || fTypFoff + 44 > buf.length) {
+            validFields = false;
+            break;
+          }
+
+          const fTFlag = buf[fTypFoff + 20]!;
+          const fTypStrOff = buf.readInt32LE(fTypFoff + 40);
+          const fTypNameObj = readGoAbiName(buf, v2f(baseAddr + BigInt(fTypStrOff)));
+          const goType = fTypNameObj ? normalizeGoTypeName(fTypNameObj.name, fTFlag) : 'unknown';
+
+          fields.push({
+            name: fNameObj.name,
+            goType,
+            jsonTag: fNameObj.tag,
+            jsonName: parseJsonNameFromTag(fNameObj.tag)
+          });
+        }
+
+        if (validFields && fields.length > 0) {
+          seenStructNames.add(cleanStructName);
+          results.push({ name: cleanStructName, fields });
+          decoded = true;
+          break;
+        }
+      }
+      if (decoded) break;
+    }
+  }
+
+  return results.sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export function auditMissingSkillIcons(searchDirsOverride?: string[]): MissingSkillIcon[] {
   const missing: MissingSkillIcon[] = [];
   const searchDirs = searchDirsOverride || [
@@ -218,7 +446,7 @@ export function auditMissingSkillIcons(searchDirsOverride?: string[]): MissingSk
   return missing;
 }
 
-export function auditTelemetryGaps(discoveredTags: string[]): TelemetryGap[] {
+export function auditTelemetryGaps(discoveredTags: string[], reflectedStructs?: ReflectedStruct[]): TelemetryGap[] {
   // Read parser.ts / index.js to inspect active known payload keys
   const candidateParserPaths = [
     path.resolve(__dirname, 'parser.ts'),
@@ -246,19 +474,48 @@ export function auditTelemetryGaps(discoveredTags: string[]): TelemetryGap[] {
   ];
 
   const gaps: TelemetryGap[] = [];
+  const seenFields = new Set<string>();
 
   for (const key of candidateTelemetryKeys) {
     const inBinary = discoveredTags.includes(key);
     const inParser = parserContent.includes(key);
 
     if (inBinary && inParser) {
+      seenFields.add(key);
       if (key === 'voice' || key === 'mic_serve' || key === 'audio') {
         gaps.push({ field: key, status: 'experimental', note: 'Implemented via experimental block & forward-compatible schema' });
       } else {
         gaps.push({ field: key, status: 'implemented', note: 'Fully parsed and rendered in HUD' });
       }
     } else if (inBinary && !inParser) {
+      seenFields.add(key);
       gaps.push({ field: key, status: 'missing', note: 'Discovered in binary JSON tags but missing from AntigravityPayload' });
+    }
+  }
+
+  if (reflectedStructs && reflectedStructs.length > 0) {
+    const excludedConfigStructs = new Set(['types.StatusLineConfig']);
+    for (const st of reflectedStructs) {
+      if (excludedConfigStructs.has(st.name)) continue;
+      for (const field of st.fields) {
+        const key = field.jsonName;
+        if (!key || seenFields.has(key)) continue;
+        seenFields.add(key);
+        const inParser = parserContent.includes(key);
+        if (inParser) {
+          gaps.push({
+            field: key,
+            status: 'implemented',
+            note: `Reflected in ${st.name} (${field.goType}) — parsed in HUD`
+          });
+        } else {
+          gaps.push({
+            field: key,
+            status: 'missing',
+            note: `Reflected in ${st.name} (${field.goType}) — missing from AntigravityPayload`
+          });
+        }
+      }
     }
   }
 
@@ -291,7 +548,8 @@ export function auditAgy(binPath: string = findAgyBinaryPath()): AuditResult {
   const { subcommands, flags } = extractSubcommandsAndFlags(binPath);
   const stringsList = extractBinaryStrings(binPath);
   const { structs, tags } = extractTelemetryStructsAndTags(stringsList);
-  const telemetryGaps = auditTelemetryGaps(tags);
+  const reflectedStructs = reflectGoStatusLineStructs(binPath);
+  const telemetryGaps = auditTelemetryGaps(tags, reflectedStructs);
   const missingSkillIcons = auditMissingSkillIcons();
 
   const recommendations: Recommendation[] = [];
@@ -330,6 +588,7 @@ export function auditAgy(binPath: string = findAgyBinaryPath()): AuditResult {
     discoveredFlags: flags,
     telemetryStructs: structs,
     telemetryJsonTags: tags,
+    reflectedStructs: reflectedStructs.length > 0 ? reflectedStructs : undefined,
     telemetryGaps,
     missingSkillIcons,
     recommendations
@@ -347,6 +606,10 @@ export function formatAuditReport(res: AuditResult): string {
   lines.push('');
 
   lines.push('## 1. 📡 Telemetry Payload & Schema Gaps');
+  if (res.reflectedStructs && res.reflectedStructs.length > 0) {
+    lines.push(`*Reflected **${res.reflectedStructs.length}** Go \`StatusLine*\` structs directly from binary ABI metadata.*`);
+    lines.push('');
+  }
   lines.push('| Field / Struct | Status in HUD | Details / Action |');
   lines.push('| :--- | :---: | :--- |');
   for (const g of res.telemetryGaps) {

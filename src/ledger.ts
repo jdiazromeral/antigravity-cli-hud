@@ -26,7 +26,9 @@ export interface SpendStats {
   allTimeUsd: number;
   allTimeSessions: number;
   totalInputTokens: number;
+  totalOutputTokens?: number | undefined;
   totalCacheTokens: number;
+  totalCacheCreationTokens?: number | undefined;
   cacheHitPercentage: number;
   models: ModelSpendSummary[];
   workspaces: WorkspaceSpendSummary[];
@@ -58,7 +60,9 @@ CREATE TABLE IF NOT EXISTS session_spend (
   subagent_usd REAL DEFAULT 0.0,
   is_estimated INTEGER DEFAULT 0,
   input_tokens INTEGER DEFAULT 0,
+  output_tokens INTEGER DEFAULT 0,
   cache_tokens INTEGER DEFAULT 0,
+  cache_creation_tokens INTEGER DEFAULT 0,
   step_count INTEGER DEFAULT 0,
   started_at INTEGER,
   updated_at INTEGER
@@ -70,6 +74,17 @@ CREATE INDEX IF NOT EXISTS idx_session_spend_model ON session_spend(model);
 `.trim();
 }
 
+function migrateLedgerSchema(db: DatabaseSync): void {
+  const cols = db.prepare('PRAGMA table_info(session_spend)').all() as Array<{ name?: string }>;
+  const existing = new Set(cols.map(c => c.name).filter((n): n is string => typeof n === 'string'));
+  if (!existing.has('output_tokens')) {
+    db.exec('ALTER TABLE session_spend ADD COLUMN output_tokens INTEGER DEFAULT 0;');
+  }
+  if (!existing.has('cache_creation_tokens')) {
+    db.exec('ALTER TABLE session_spend ADD COLUMN cache_creation_tokens INTEGER DEFAULT 0;');
+  }
+}
+
 export function initLedgerDb(dbPath: string = getLedgerDbPath()): boolean {
   try {
     const dir = path.dirname(dbPath);
@@ -79,6 +94,7 @@ export function initLedgerDb(dbPath: string = getLedgerDbPath()): boolean {
     const db = new DatabaseSync(dbPath);
     try {
       db.exec(getInitDbSql());
+      migrateLedgerSchema(db);
       return true;
     } finally {
       db.close();
@@ -102,17 +118,19 @@ export function buildUpsertSql(metrics: ParsedMetrics): string | null {
   const subagentUsd = typeof metrics.cost.subagentUsd === 'number' && !isNaN(metrics.cost.subagentUsd) ? metrics.cost.subagentUsd : 0.0;
   const isEstimated = metrics.cost.estimated ? 1 : 0;
   const inputTokens = Math.max(0, Math.round(metrics.totalInputTokens || 0));
+  const outputTokens = Math.max(0, Math.round(metrics.totalOutputTokens || 0));
   const cacheTokens = Math.max(0, Math.round(metrics.cacheTokens || 0));
+  const cacheCreationTokens = Math.max(0, Math.round(metrics.cacheCreationTokens || 0));
   const stepCount = Math.max(0, Math.round(metrics.stepCount || 0));
   const nowUnix = Math.floor(Date.now() / 1000);
 
   return `
 INSERT INTO session_spend (
   conversation_id, session_name, workspace, model, cost_usd, subagent_usd,
-  is_estimated, input_tokens, cache_tokens, step_count, started_at, updated_at
+  is_estimated, input_tokens, output_tokens, cache_tokens, cache_creation_tokens, step_count, started_at, updated_at
 ) VALUES (
   '${convId}', '${sessName}', '${workspace}', '${model}', ${totalUsd}, ${subagentUsd},
-  ${isEstimated}, ${inputTokens}, ${cacheTokens}, ${stepCount}, ${nowUnix}, ${nowUnix}
+  ${isEstimated}, ${inputTokens}, ${outputTokens}, ${cacheTokens}, ${cacheCreationTokens}, ${stepCount}, ${nowUnix}, ${nowUnix}
 )
 ON CONFLICT(conversation_id) DO UPDATE SET
   session_name = excluded.session_name,
@@ -122,7 +140,9 @@ ON CONFLICT(conversation_id) DO UPDATE SET
   subagent_usd = excluded.subagent_usd,
   is_estimated = excluded.is_estimated,
   input_tokens = excluded.input_tokens,
+  output_tokens = excluded.output_tokens,
   cache_tokens = excluded.cache_tokens,
+  cache_creation_tokens = excluded.cache_creation_tokens,
   step_count = excluded.step_count,
   updated_at = excluded.updated_at;
 `.trim();
@@ -144,6 +164,7 @@ export function recordSessionSpendAsync(metrics: ParsedMetrics, dbPath: string =
     const db = new DatabaseSync(dbPath);
     try {
       db.exec(getInitDbSql());
+      migrateLedgerSchema(db);
       const convId = metrics.conversationId;
       const sessName = metrics.sessionName || 'unknown';
       const workspace = metrics.workspace || 'unknown';
@@ -151,15 +172,17 @@ export function recordSessionSpendAsync(metrics: ParsedMetrics, dbPath: string =
       const subagentUsd = typeof metrics.cost.subagentUsd === 'number' && !isNaN(metrics.cost.subagentUsd) ? metrics.cost.subagentUsd : 0.0;
       const isEstimated = metrics.cost.estimated ? 1 : 0;
       const inputTokens = Math.max(0, Math.round(metrics.totalInputTokens || 0));
+      const outputTokens = Math.max(0, Math.round(metrics.totalOutputTokens || 0));
       const cacheTokens = Math.max(0, Math.round(metrics.cacheTokens || 0));
+      const cacheCreationTokens = Math.max(0, Math.round(metrics.cacheCreationTokens || 0));
       const stepCount = Math.max(0, Math.round(metrics.stepCount || 0));
       const nowUnix = Math.floor(Date.now() / 1000);
 
       const stmt = db.prepare(`
         INSERT INTO session_spend (
           conversation_id, session_name, workspace, model, cost_usd, subagent_usd,
-          is_estimated, input_tokens, cache_tokens, step_count, started_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          is_estimated, input_tokens, output_tokens, cache_tokens, cache_creation_tokens, step_count, started_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(conversation_id) DO UPDATE SET
           session_name = excluded.session_name,
           workspace = excluded.workspace,
@@ -168,11 +191,13 @@ export function recordSessionSpendAsync(metrics: ParsedMetrics, dbPath: string =
           subagent_usd = excluded.subagent_usd,
           is_estimated = excluded.is_estimated,
           input_tokens = excluded.input_tokens,
+          output_tokens = excluded.output_tokens,
           cache_tokens = excluded.cache_tokens,
+          cache_creation_tokens = excluded.cache_creation_tokens,
           step_count = excluded.step_count,
           updated_at = excluded.updated_at
       `);
-      stmt.run(convId, sessName, workspace, model, totalUsd, subagentUsd, isEstimated, inputTokens, cacheTokens, stepCount, nowUnix, nowUnix);
+      stmt.run(convId, sessName, workspace, model, totalUsd, subagentUsd, isEstimated, inputTokens, outputTokens, cacheTokens, cacheCreationTokens, stepCount, nowUnix, nowUnix);
     } finally {
       db.close();
     }
@@ -229,7 +254,9 @@ export function querySpendStats(dbPath: string = getLedgerDbPath()): SpendStats 
     allTimeUsd: 0,
     allTimeSessions: 0,
     totalInputTokens: 0,
+    totalOutputTokens: 0,
     totalCacheTokens: 0,
+    totalCacheCreationTokens: 0,
     cacheHitPercentage: 0,
     models: [],
     workspaces: []
@@ -251,7 +278,9 @@ export function querySpendStats(dbPath: string = getLedgerDbPath()): SpendStats 
           (SELECT COALESCE(SUM(cost_usd), 0.0) FROM session_spend) AS all_time_usd,
           (SELECT COUNT(*) FROM session_spend) AS all_time_sessions,
           (SELECT COALESCE(SUM(input_tokens), 0) FROM session_spend) AS total_input_tokens,
-          (SELECT COALESCE(SUM(cache_tokens), 0) FROM session_spend) AS total_cache_tokens
+          (SELECT COALESCE(SUM(output_tokens), 0) FROM session_spend) AS total_output_tokens,
+          (SELECT COALESCE(SUM(cache_tokens), 0) FROM session_spend) AS total_cache_tokens,
+          (SELECT COALESCE(SUM(cache_creation_tokens), 0) FROM session_spend) AS total_cache_creation_tokens
       `);
       const s = summaryStmt.get() as Record<string, unknown> | undefined;
 
@@ -264,7 +293,9 @@ export function querySpendStats(dbPath: string = getLedgerDbPath()): SpendStats 
         emptyStats.allTimeUsd = Number(s.all_time_usd) || 0;
         emptyStats.allTimeSessions = Number(s.all_time_sessions) || 0;
         emptyStats.totalInputTokens = Number(s.total_input_tokens) || 0;
+        emptyStats.totalOutputTokens = Number(s.total_output_tokens) || 0;
         emptyStats.totalCacheTokens = Number(s.total_cache_tokens) || 0;
+        emptyStats.totalCacheCreationTokens = Number(s.total_cache_creation_tokens) || 0;
 
         const totalContext = emptyStats.totalInputTokens + emptyStats.totalCacheTokens;
         emptyStats.cacheHitPercentage = totalContext > 0
@@ -324,7 +355,13 @@ export function formatSpendStatsReport(stats: SpendStats): string {
   const inputK = (stats.totalInputTokens / 1000).toFixed(1);
   const cacheK = (stats.totalCacheTokens / 1000).toFixed(1);
   lines.push(`- **Input Tokens**: ${inputK}k tokens`);
+  if (typeof stats.totalOutputTokens === 'number' && stats.totalOutputTokens > 0) {
+    lines.push(`- **Output Tokens**: ${(stats.totalOutputTokens / 1000).toFixed(1)}k tokens`);
+  }
   lines.push(`- **Cached Read Tokens**: ${cacheK}k tokens`);
+  if (typeof stats.totalCacheCreationTokens === 'number' && stats.totalCacheCreationTokens > 0) {
+    lines.push(`- **Cache Write Tokens**: ${(stats.totalCacheCreationTokens / 1000).toFixed(1)}k tokens`);
+  }
   lines.push(`- **Overall Cache Hit Rate**: **${stats.cacheHitPercentage}%** (prompt cache cost savings active)`);
   lines.push('');
 
