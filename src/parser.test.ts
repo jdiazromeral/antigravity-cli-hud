@@ -1819,6 +1819,41 @@ describe('parseStream', () => {
       expect(result.quota5hResetSeconds).toBeGreaterThan(3500);
     });
   });
+
+  describe('agy 1.6.4 telemetry alignment (memory & none effort)', () => {
+    it('parses StatusLineData.memory and sanitizes whitespace', async () => {
+      const payload: AntigravityPayload = {
+        agent_state: 'IDLE',
+        memory: '  on\t(global)\n '
+      };
+      const result = await parseStream(Readable.from([JSON.stringify(payload)]));
+      expect(result.memory).toBe('on (global)');
+    });
+
+    it('leaves memory undefined when absent or blank', async () => {
+      const payload: AntigravityPayload = {
+        agent_state: 'IDLE',
+        memory: '   '
+      };
+      const result = await parseStream(Readable.from([JSON.stringify(payload)]));
+      expect(result.memory).toBeUndefined();
+    });
+
+    it('resolves none effort from model.effort and model display_name suffix', async () => {
+      const resFromField = await parseStream(Readable.from([JSON.stringify({
+        agent_state: 'IDLE',
+        model: { id: 'gemini-3-flash', display_name: 'Gemini 3 Flash', effort: 'none' }
+      })]));
+      expect(resFromField.effort).toBe('none');
+      expect(resFromField.modelId).toBe('gemini-3-flash');
+
+      const resFromSuffix = await parseStream(Readable.from([JSON.stringify({
+        agent_state: 'IDLE',
+        model: { id: 'gemini-3-flash', display_name: 'Gemini 3 Flash (None)' }
+      })]));
+      expect(resFromSuffix.effort).toBe('none');
+    });
+  });
 });
 
 

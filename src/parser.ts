@@ -98,6 +98,7 @@ export interface AntigravityPayload {
     addr?: string | undefined;
     active?: boolean | undefined;
   } | undefined;
+  memory?: string | undefined;
 }
 
 export function formatToolActionSummary(toolName: string, action: string, taskId?: string): string {
@@ -274,6 +275,7 @@ export interface ParsedMetrics {
   cacheCreationTokens?: number | undefined;
   remainingContextPercentage?: number | undefined;
   workspaceCurrentDir?: string | undefined;
+  memory?: string | undefined;
 }
 
 interface TranscriptCacheEntry {
@@ -798,6 +800,7 @@ export async function parseStream(stream: NodeJS.ReadableStream): Promise<Parsed
   else if (lModel.includes('(medium)')) effort = 'medium';
   else if (lModel.includes('(normal)')) effort = 'normal';
   else if (lModel.includes('(low)')) effort = 'low';
+  else if (lModel.includes('(none)')) effort = 'none';
   const defaultAgent = process.env.AGY_AGENT_NAME || process.env.AGENT_NAME || 'TARS';
   let agentName = defaultAgent;
   if (typeof parsed.agent === 'string' && parsed.agent.trim()) {
@@ -1016,6 +1019,9 @@ export async function parseStream(stream: NodeJS.ReadableStream): Promise<Parsed
     : undefined;
 
   const product = typeof parsed.product === 'string' && parsed.product.trim() ? parsed.product.trim() : undefined;
+  const memory = typeof parsed.memory === 'string' && parsed.memory.trim()
+    ? parsed.memory.replace(/[\r\n\t]+/g, ' ').trim()
+    : undefined;
 
   let bankedResets: BankedResetsInfo | undefined = undefined;
   if (parsed.banked_resets && typeof parsed.banked_resets === 'object' && !Array.isArray(parsed.banked_resets)) {
@@ -1532,6 +1538,7 @@ export async function parseStream(stream: NodeJS.ReadableStream): Promise<Parsed
     totalOutputTokens,
     cacheCreationTokens,
     remainingContextPercentage,
-    workspaceCurrentDir
+    workspaceCurrentDir,
+    memory
   };
 }

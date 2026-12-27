@@ -1515,6 +1515,29 @@ describe('formatMetrics', () => {
       expect(out).toContain('[Gemini 4 Flash]');
     });
   });
+
+  describe('agy 1.6.4 formatter alignment', () => {
+    it('registers document_deliverables, memory, native_swarm_sizing, and theme in SKILL_ICONS', () => {
+      expect(SKILL_ICONS['document_deliverables']).toBe('📑');
+      expect(SKILL_ICONS['memory']).toBe('💾');
+      expect(SKILL_ICONS['native_swarm_sizing']).toBe('🐝');
+      expect(SKILL_ICONS['theme']).toBe('🎨');
+    });
+
+    it('formats effort none cleanly without falling back to normal', () => {
+      const outNone = stripAnsi(formatMetrics({ ...baseMetrics, effort: 'none' }));
+      expect(outNone).toContain('Effort: 󰾆 none');
+      expect(outNone).not.toContain('Effort: 󰾆 normal');
+    });
+
+    it('renders memory block when populated and auto-hides when undefined', () => {
+      const outWithMem = stripAnsi(formatMetrics({ ...baseMetrics, memory: 'on' }, 140));
+      expect(outWithMem).toContain('💾 Memory: on');
+
+      const outNoMem = stripAnsi(formatMetrics({ ...baseMetrics, memory: undefined }, 140));
+      expect(outNoMem).not.toContain('💾 Memory:');
+    });
+  });
 });
 
 

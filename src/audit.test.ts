@@ -9,7 +9,8 @@ import {
   formatAuditReport,
   auditAgy,
   auditMissingSkillIcons,
-  findAgyBinaryPath
+  findAgyBinaryPath,
+  isFieldDeclaredInParser
 } from './audit.js';
 import type { AuditResult, ReflectedStruct } from './audit.js';
 
@@ -234,6 +235,33 @@ describe('AGY Binary & Telemetry Audit Engine', () => {
 
       const battleStruct = reflected.find(s => s.name === 'types.StatusLineBattle');
       expect(battleStruct?.fields.some(f => f.jsonName === 'focused_arm' && f.goType === 'int')).toBe(true);
+    });
+
+    it('does not falsely report a reflected field as implemented when it only appears in parser comments', () => {
+      const mockParserSource = `
+export interface AntigravityPayload {
+  agent_state: string;
+}
+// Cap memory read to 2MB on real-time render path
+// In-memory terminal width resolution
+`;
+      expect(isFieldDeclaredInParser(mockParserSource, 'agent_state')).toBe(true);
+      expect(isFieldDeclaredInParser(mockParserSource, 'memory')).toBe(false);
+
+      const reflected: ReflectedStruct[] = [
+        {
+          name: 'types.StatusLineData',
+          fields: [
+            { name: 'AgentState', goType: 'string', jsonTag: 'json:"agent_state"', jsonName: 'agent_state' },
+            { name: 'Memory', goType: 'string', jsonTag: 'json:"memory,omitempty"', jsonName: 'memory' }
+          ]
+        }
+      ];
+
+      const gaps = auditTelemetryGaps([], reflected, mockParserSource);
+      const memGap = gaps.find(g => g.field === 'memory');
+      expect(memGap).toBeDefined();
+      expect(memGap?.status).toBe('missing');
     });
   });
 });

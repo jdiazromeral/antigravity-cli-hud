@@ -243,7 +243,11 @@ export const SKILL_ICONS: Record<string, string> = {
   'swarm': '🐝',
   'swarm_monitor': '⏱️',
   'swarm_narrator': '🎙️',
-  'swarm_pane': '🖼️'
+  'swarm_pane': '🖼️',
+  'document_deliverables': '📑',
+  'memory': '💾',
+  'native_swarm_sizing': '🐝',
+  'theme': '🎨'
 };
 
 export const SUBAGENT_ICONS: Record<string, string> = {
@@ -290,7 +294,7 @@ export function formatOsc8Link(filePath: string, displayText: string, enabled: b
 // HUD LAYOUT CONFIGURATION
 // Default layout matrix and budget ceilings.
 // Custom overrides can be placed in ~/.gemini/hud_config.json
-// Available blocks: 'state', 'mode', 'battle', 'effort', 'model', 'sandbox', 'permissions', 'workspace', 'git', 'artifacts', 'ctx', '5h', 'weekly', 'resets', 'cost', 'tasks', 'subagents', 'tool', 'transcript', 'mcp', 'rules', 'plugins', 'session_time', 'title', 'swarm'
+// Available blocks: 'state', 'mode', 'battle', 'effort', 'model', 'sandbox', 'memory', 'permissions', 'workspace', 'git', 'artifacts', 'ctx', '5h', 'weekly', 'resets', 'cost', 'tasks', 'subagents', 'tool', 'transcript', 'mcp', 'rules', 'plugins', 'session_time', 'title', 'swarm'
 // ============================================================================
 export interface CustomBlockConfig {
   title?: string;
@@ -368,7 +372,7 @@ export const DEFAULT_HUD_CONFIG: {
   layouts: {
     large: [
       ['state', 'mode', 'battle', 'voice', 'model', 'effort', 'skill', 'version', 'plan', 'permissions'],
-      ['workspace', 'sandbox', 'cache', 'ctx'],
+      ['workspace', 'sandbox', 'memory', 'cache', 'ctx'],
       ['steps', 'cost', '5h', 'weekly', 'resets'],
       ['tasks', 'subagents', 'tool'],
       ['artifacts'],
@@ -378,7 +382,7 @@ export const DEFAULT_HUD_CONFIG: {
     ],
     medium: [
       ['state', 'mode', 'battle', 'voice', 'model', 'effort', 'skill', 'permissions'],
-      ['workspace', 'sandbox', 'cache', 'ctx'],
+      ['workspace', 'sandbox', 'memory', 'cache', 'ctx'],
       ['steps', 'cost', '5h', 'weekly', 'resets'],
       ['tasks', 'subagents', 'tool'],
       ['artifacts'],
@@ -388,7 +392,7 @@ export const DEFAULT_HUD_CONFIG: {
     ],
     small: [
       ['state', 'mode', 'battle', 'voice', 'model', 'effort', 'skill', 'permissions'],
-      ['workspace', 'sandbox'],
+      ['workspace', 'sandbox', 'memory'],
       ['cache', 'ctx'],
       ['steps', 'cost', '5h', 'weekly', 'resets'],
       ['tasks', 'subagents', 'tool'],
@@ -574,6 +578,7 @@ export function formatMetrics(metrics: ParsedMetrics, width: number = 80, config
   const modeStr = (modeColors[metrics.executionMode] || fallbackModeStr) + vimBadge;
 
   const effortColors: Record<string, string> = {
+    'none': `${colors.gray}󰾆 none${colors.reset}`,
     'low': `${colors.green}󰾆 low${colors.reset}`,
     'normal': `${colors.yellow}󰾆 normal${colors.reset}`,
     'medium': `${colors.yellow}󰾆 medium${colors.reset}`,
@@ -672,6 +677,7 @@ export function formatMetrics(metrics: ParsedMetrics, width: number = 80, config
     })(),
     model: `🤖 ${colors.bold}${metrics.model}${modelEffortDisplay}${colors.reset}`,
     sandbox: metrics.isSandboxed ? `${colors.gray}🔒 Sandboxed${colors.reset}` : `${colors.yellow}🔓 Unsandboxed${colors.reset}`,
+    memory: metrics.memory ? `💾 Memory: ${colors.cyan}${metrics.memory}${colors.reset}` : '',
     permissions: metrics.skipPermissions ? `${colors.red}☢️ Danger Mode${colors.reset}` : '',
     workspace: `📂 ${colors.blue}${metrics.workspace}${colors.reset}`,
     title: metrics.conversationTitle ? `🏷️  ${colors.bold}${metrics.conversationTitle}${colors.reset}` : '',

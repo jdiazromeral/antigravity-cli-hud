@@ -5,6 +5,17 @@ All notable changes to the **Antigravity HUD Plugin** will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.0] - 2026-12-27
+
+### Added
+- **Antigravity CLI v1.6.4 `memory` Telemetry & Block (`src/parser.ts`, `src/formatter.ts`)**: Added `memory` (`StatusLineData.Memory`) parsing into `AntigravityPayload` and `ParsedMetrics`, plus an auto-hidden `memory` HUD block (`💾 Memory: <value>`) in default layouts.
+- **Canonical `model_id` Persistence in SQLite Ledger (`src/ledger.ts`)**: Added idempotent `ALTER TABLE` migration for `model_id` (with `idx_session_spend_model_id` index) in `~/.gemini/hud_ledger.db` to capture `agy 1.6.4`'s canonical `model.id`, surfacing it alongside model display names in `/hud:stats`.
+- **AGY 1.6.4 Skill Icon Branding (`src/formatter.ts`)**: Added `SKILL_ICONS` mappings for `document_deliverables` (`📑`), `memory` (`💾`), `native_swarm_sizing` (`🐝`), and `theme` (`🎨`).
+
+### Fixed
+- **Audit Scanner False-Negative Bug (`src/audit.ts`)**: Replaced file-wide substring matching (`parserContent.includes(key)`) with `isFieldDeclaredInParser()`, which inspects actual `AntigravityPayload` property declarations (stripping comments) so comment words like `"memory"` no longer mask genuinely missing telemetry fields.
+- **`--effort none` Rendering Drift (`src/parser.ts`, `src/formatter.ts`)**: Added `'none'` to `effortColors` (`gray` `󰾆 none`) and `(none)` suffix parsing so `--effort none` no longer falls back to rendering `normal`.
+
 ## [1.8.0] - 2026-12-08
 
 ### Added

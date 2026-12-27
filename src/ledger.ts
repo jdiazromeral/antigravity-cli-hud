@@ -6,6 +6,7 @@ import type { ParsedMetrics } from './parser.js';
 
 export interface ModelSpendSummary {
   model: string;
+  modelId?: string | undefined;
   sessions: number;
   tokens: number;
   costUsd: number;
@@ -56,6 +57,7 @@ CREATE TABLE IF NOT EXISTS session_spend (
   session_name TEXT,
   workspace TEXT,
   model TEXT,
+  model_id TEXT DEFAULT '',
   cost_usd REAL DEFAULT 0.0,
   subagent_usd REAL DEFAULT 0.0,
   is_estimated INTEGER DEFAULT 0,
@@ -83,6 +85,10 @@ function migrateLedgerSchema(db: DatabaseSync): void {
   if (!existing.has('cache_creation_tokens')) {
     db.exec('ALTER TABLE session_spend ADD COLUMN cache_creation_tokens INTEGER DEFAULT 0;');
   }
+  if (!existing.has('model_id')) {
+    db.exec("ALTER TABLE session_spend ADD COLUMN model_id TEXT DEFAULT '';");
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_session_spend_model_id ON session_spend(model_id);');
 }
 
 export function initLedgerDb(dbPath: string = getLedgerDbPath()): boolean {
@@ -115,6 +121,7 @@ export function buildUpsertSql(metrics: ParsedMetrics): string | null {
   const sessName = sanitizeSqlString(metrics.sessionName || 'unknown');
   const workspace = sanitizeSqlString(metrics.workspace || 'unknown');
   const model = sanitizeSqlString(metrics.model || 'unknown');
+  const modelId = sanitizeSqlString(metrics.modelId || '');
   const subagentUsd = typeof metrics.cost.subagentUsd === 'number' && !isNaN(metrics.cost.subagentUsd) ? metrics.cost.subagentUsd : 0.0;
   const isEstimated = metrics.cost.estimated ? 1 : 0;
   const inputTokens = Math.max(0, Math.round(metrics.totalInputTokens || 0));
@@ -126,16 +133,17 @@ export function buildUpsertSql(metrics: ParsedMetrics): string | null {
 
   return `
 INSERT INTO session_spend (
-  conversation_id, session_name, workspace, model, cost_usd, subagent_usd,
+  conversation_id, session_name, workspace, model, model_id, cost_usd, subagent_usd,
   is_estimated, input_tokens, output_tokens, cache_tokens, cache_creation_tokens, step_count, started_at, updated_at
 ) VALUES (
-  '${convId}', '${sessName}', '${workspace}', '${model}', ${totalUsd}, ${subagentUsd},
+  '${convId}', '${sessName}', '${workspace}', '${model}', '${modelId}', ${totalUsd}, ${subagentUsd},
   ${isEstimated}, ${inputTokens}, ${outputTokens}, ${cacheTokens}, ${cacheCreationTokens}, ${stepCount}, ${nowUnix}, ${nowUnix}
 )
 ON CONFLICT(conversation_id) DO UPDATE SET
   session_name = excluded.session_name,
   workspace = excluded.workspace,
   model = excluded.model,
+  model_id = CASE WHEN excluded.model_id != '' THEN excluded.model_id ELSE session_spend.model_id END,
   cost_usd = excluded.cost_usd,
   subagent_usd = excluded.subagent_usd,
   is_estimated = excluded.is_estimated,
@@ -169,6 +177,7 @@ export function recordSessionSpendAsync(metrics: ParsedMetrics, dbPath: string =
       const sessName = metrics.sessionName || 'unknown';
       const workspace = metrics.workspace || 'unknown';
       const model = metrics.model || 'unknown';
+      const modelId = metrics.modelId || '';
       const subagentUsd = typeof metrics.cost.subagentUsd === 'number' && !isNaN(metrics.cost.subagentUsd) ? metrics.cost.subagentUsd : 0.0;
       const isEstimated = metrics.cost.estimated ? 1 : 0;
       const inputTokens = Math.max(0, Math.round(metrics.totalInputTokens || 0));
@@ -180,13 +189,14 @@ export function recordSessionSpendAsync(metrics: ParsedMetrics, dbPath: string =
 
       const stmt = db.prepare(`
         INSERT INTO session_spend (
-          conversation_id, session_name, workspace, model, cost_usd, subagent_usd,
+          conversation_id, session_name, workspace, model, model_id, cost_usd, subagent_usd,
           is_estimated, input_tokens, output_tokens, cache_tokens, cache_creation_tokens, step_count, started_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(conversation_id) DO UPDATE SET
           session_name = excluded.session_name,
           workspace = excluded.workspace,
           model = excluded.model,
+          model_id = CASE WHEN excluded.model_id != '' THEN excluded.model_id ELSE session_spend.model_id END,
           cost_usd = excluded.cost_usd,
           subagent_usd = excluded.subagent_usd,
           is_estimated = excluded.is_estimated,
@@ -197,7 +207,7 @@ export function recordSessionSpendAsync(metrics: ParsedMetrics, dbPath: string =
           step_count = excluded.step_count,
           updated_at = excluded.updated_at
       `);
-      stmt.run(convId, sessName, workspace, model, totalUsd, subagentUsd, isEstimated, inputTokens, outputTokens, cacheTokens, cacheCreationTokens, stepCount, nowUnix, nowUnix);
+      stmt.run(convId, sessName, workspace, model, modelId, totalUsd, subagentUsd, isEstimated, inputTokens, outputTokens, cacheTokens, cacheCreationTokens, stepCount, nowUnix, nowUnix);
     } finally {
       db.close();
     }
@@ -304,7 +314,7 @@ export function querySpendStats(dbPath: string = getLedgerDbPath()): SpendStats 
       }
 
       const modelsStmt = db.prepare(`
-        SELECT model, COUNT(*) as sessions, COALESCE(SUM(input_tokens), 0) as tokens, COALESCE(SUM(cost_usd), 0.0) as cost_usd
+        SELECT model, MAX(NULLIF(model_id, '')) as model_id, COUNT(*) as sessions, COALESCE(SUM(input_tokens), 0) as tokens, COALESCE(SUM(cost_usd), 0.0) as cost_usd
         FROM session_spend
         GROUP BY model
         ORDER BY cost_usd DESC
@@ -312,6 +322,7 @@ export function querySpendStats(dbPath: string = getLedgerDbPath()): SpendStats 
       const modelRows = modelsStmt.all() as Array<Record<string, unknown>>;
       emptyStats.models = modelRows.map(m => ({
         model: String(m.model || 'Unknown'),
+        modelId: typeof m.model_id === 'string' && m.model_id.trim() ? m.model_id.trim() : undefined,
         sessions: Number(m.sessions) || 0,
         tokens: Number(m.tokens) || 0,
         costUsd: Number(m.cost_usd) || 0
@@ -370,7 +381,10 @@ export function formatSpendStatsReport(stats: SpendStats): string {
     lines.push('| Model | Recorded Sessions | Input Tokens | Total Spend ($) |');
     lines.push('| :--- | :---: | :---: | :---: |');
     for (const m of stats.models) {
-      lines.push(`| **${m.model}** | ${m.sessions} | ${(m.tokens / 1000).toFixed(1)}k | $${m.costUsd.toFixed(4)} |`);
+      const modelLabel = (m.modelId && m.modelId !== m.model)
+        ? `**${m.model}** (\`${m.modelId}\`)`
+        : `**${m.model}**`;
+      lines.push(`| ${modelLabel} | ${m.sessions} | ${(m.tokens / 1000).toFixed(1)}k | $${m.costUsd.toFixed(4)} |`);
     }
     lines.push('');
   }

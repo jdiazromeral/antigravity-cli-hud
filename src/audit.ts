@@ -446,21 +446,73 @@ export function auditMissingSkillIcons(searchDirsOverride?: string[]): MissingSk
   return missing;
 }
 
-export function auditTelemetryGaps(discoveredTags: string[], reflectedStructs?: ReflectedStruct[]): TelemetryGap[] {
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function stripComments(source: string): string {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/[^\r\n]*/g, '');
+}
+
+function extractAntigravityPayloadBody(source: string): string | null {
+  const marker = 'export interface AntigravityPayload';
+  const startIdx = source.indexOf(marker);
+  if (startIdx === -1) return null;
+  const openBrace = source.indexOf('{', startIdx);
+  if (openBrace === -1) return null;
+
+  let depth = 0;
+  for (let i = openBrace; i < source.length; i++) {
+    const ch = source[i];
+    if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0) {
+        return source.slice(openBrace + 1, i);
+      }
+    }
+  }
+  return null;
+}
+
+export function isFieldDeclaredInParser(parserContent: string, key: string): boolean {
+  if (!parserContent || !key) return false;
+  const escaped = escapeRegExp(key);
+  const payloadBody = extractAntigravityPayloadBody(parserContent);
+  if (payloadBody !== null) {
+    const cleanBody = stripComments(payloadBody);
+    const propRegex = new RegExp(`(?:^|[\\s{;])["']?${escaped}["']?\\s*\\??:`);
+    return propRegex.test(cleanBody);
+  }
+  // Fallback for bundled JS (e.g., dist/index.js) where TypeScript interfaces are erased
+  const cleanJs = stripComments(parserContent);
+  const jsAccessRegex = new RegExp(`(?:\\.${escaped}\\b|\\[['"]${escaped}['"]\\])`);
+  return jsAccessRegex.test(cleanJs);
+}
+
+export function auditTelemetryGaps(
+  discoveredTags: string[],
+  reflectedStructs?: ReflectedStruct[],
+  parserContentOverride?: string
+): TelemetryGap[] {
   // Read parser.ts / index.js to inspect active known payload keys
-  const candidateParserPaths = [
-    path.resolve(__dirname, 'parser.ts'),
-    path.resolve(__dirname, 'parser.js'),
-    path.resolve(__dirname, '../src/parser.ts'),
-    path.resolve(process.cwd(), 'src/parser.ts'),
-    path.resolve(process.cwd(), 'src/parser.js'),
-    path.join(os.homedir(), '.gemini', 'config', 'plugins', 'hud', 'dist', 'index.js')
-  ];
-  let parserContent = '';
-  for (const p of candidateParserPaths) {
-    if (fs.existsSync(p)) {
-      parserContent = fs.readFileSync(p, 'utf8');
-      break;
+  let parserContent = parserContentOverride ?? '';
+  if (parserContentOverride === undefined) {
+    const candidateParserPaths = [
+      path.resolve(__dirname, 'parser.ts'),
+      path.resolve(__dirname, 'parser.js'),
+      path.resolve(__dirname, '../src/parser.ts'),
+      path.resolve(process.cwd(), 'src/parser.ts'),
+      path.resolve(process.cwd(), 'src/parser.js'),
+      path.join(os.homedir(), '.gemini', 'config', 'plugins', 'hud', 'dist', 'index.js')
+    ];
+    for (const p of candidateParserPaths) {
+      if (fs.existsSync(p)) {
+        parserContent = fs.readFileSync(p, 'utf8');
+        break;
+      }
     }
   }
 
@@ -470,7 +522,7 @@ export function auditTelemetryGaps(discoveredTags: string[], reflectedStructs?: 
     'credits', 'dangerously_skip_permissions', 'task_count', 'plan_tier', 'editor_mode',
     'tool_confirmation_pending', 'cycle_mode', 'pending_input_count', 'battle',
     'banked_resets', 'product', 'total_output_tokens', 'cache_creation_input_tokens',
-    'remaining_percentage', 'reset_time'
+    'remaining_percentage', 'reset_time', 'memory'
   ];
 
   const gaps: TelemetryGap[] = [];
@@ -478,7 +530,7 @@ export function auditTelemetryGaps(discoveredTags: string[], reflectedStructs?: 
 
   for (const key of candidateTelemetryKeys) {
     const inBinary = discoveredTags.includes(key);
-    const inParser = parserContent.includes(key);
+    const inParser = isFieldDeclaredInParser(parserContent, key);
 
     if (inBinary && inParser) {
       seenFields.add(key);
@@ -501,7 +553,7 @@ export function auditTelemetryGaps(discoveredTags: string[], reflectedStructs?: 
         const key = field.jsonName;
         if (!key || seenFields.has(key)) continue;
         seenFields.add(key);
-        const inParser = parserContent.includes(key);
+        const inParser = isFieldDeclaredInParser(parserContent, key);
         if (inParser) {
           gaps.push({
             field: key,

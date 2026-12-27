@@ -215,4 +215,58 @@ INSERT INTO session_spend VALUES ('legacy-1', 'old-sess', 'lab/hud', 'Gemini 4 N
     expect(report).toContain('**Output Tokens**: 7.5k tokens');
     expect(report).toContain('**Cache Write Tokens**: 12.0k tokens');
   });
+
+  it('migrates v1.8.0 databases to persist canonical model_id and surfaces it in spend stats', () => {
+    const nowUnix = Math.floor(Date.now() / 1000);
+    const v18Sql = `
+CREATE TABLE session_spend (
+  conversation_id TEXT PRIMARY KEY,
+  session_name TEXT,
+  workspace TEXT,
+  model TEXT,
+  cost_usd REAL DEFAULT 0.0,
+  subagent_usd REAL DEFAULT 0.0,
+  is_estimated INTEGER DEFAULT 0,
+  input_tokens INTEGER DEFAULT 0,
+  output_tokens INTEGER DEFAULT 0,
+  cache_tokens INTEGER DEFAULT 0,
+  cache_creation_tokens INTEGER DEFAULT 0,
+  step_count INTEGER DEFAULT 0,
+  started_at INTEGER,
+  updated_at INTEGER
+);
+INSERT INTO session_spend VALUES ('v18-1', 'old-v18', 'lab/hud', 'Gemini 4 Neon', 0.12, 0.0, 0, 10000, 2000, 30000, 1000, 4, ${nowUnix}, ${nowUnix});
+`;
+    cp.execFileSync('sqlite3', [testDbPath, v18Sql]);
+
+    expect(initLedgerDb(testDbPath)).toBe(true);
+
+    const metrics: ParsedMetrics = {
+      conversationId: 'v19-1',
+      sessionName: 'new-v19',
+      workspace: 'lab/hud',
+      model: 'Gemini 4 Neon',
+      modelId: 'gemini-4-neon-medium',
+      totalInputTokens: 20000,
+      totalOutputTokens: 5000,
+      cacheTokens: 40000,
+      cacheCreationTokens: 3000,
+      stepCount: 5,
+      cost: {
+        totalUsd: 0.18,
+        subagentUsd: 0.02,
+        estimated: false
+      }
+    } as ParsedMetrics;
+    recordSessionSpendAsync(metrics, testDbPath);
+
+    const stats = querySpendStats(testDbPath);
+    expect(stats.models).toHaveLength(1);
+    expect(stats.models[0]?.model).toBe('Gemini 4 Neon');
+    expect(stats.models[0]?.modelId).toBe('gemini-4-neon-medium');
+    expect(stats.models[0]?.sessions).toBe(2);
+
+    const report = formatSpendStatsReport(stats);
+    expect(report).toContain('| **Gemini 4 Neon** (`gemini-4-neon-medium`) | 2 | 30.0k | $0.3000 |');
+  });
 });
