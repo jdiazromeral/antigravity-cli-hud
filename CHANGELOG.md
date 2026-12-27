@@ -5,6 +5,15 @@ All notable changes to the **Antigravity HUD Plugin** will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.10.0] - 2026-12-27
+
+### Added
+- **Responsive Compact Formatting & Soft-Wrap Safety Net (`src/formatter.ts`)**:
+  - Added `visibleLength()` (ANSI/OSC-8-aware, emoji-width-aware) and `truncateMiddle()` utilities.
+  - Below `115` columns, automatically switches to compact `' | '` dividers, deduplicates the `effort` block when the model label already includes `(Medium)` / `(High)` / etc., compacts idle `voice` (`🎙️ F5`) and `ctx` (`138k/200k`), and inlines single-branch `git` onto 1 line (`🌱 repo (branch)`).
+  - Middle-truncates long `transcript` display paths to fit within `termWidth` while preserving the full clickable OSC-8 `file://` URL.
+  - Split `small` (`<75` cols) Row 1 into two cleaner rows and added a greedy width-aware soft-wrap pass so no row overflows or clips even on ultra-narrow split panes.
+
 ## [1.9.0] - 2026-12-27
 
 ### Added

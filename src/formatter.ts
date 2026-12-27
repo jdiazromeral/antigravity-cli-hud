@@ -275,6 +275,36 @@ export function stripAnsi(str: string): string {
     .replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '');  // Strip standard ANSI SGR codes
 }
 
+export function visibleLength(str: string): number {
+  const plain = stripAnsi(str);
+  let width = 0;
+  for (const ch of plain) {
+    const cp = ch.codePointAt(0);
+    if (cp === undefined) continue;
+    // Ignore variation selectors and zero-width joiners
+    if (cp === 0xfe0e || cp === 0xfe0f || cp === 0x200d) continue;
+    // Wide emojis / pictographs occupy 2 terminal columns
+    if (
+      (cp >= 0x1f300 && cp <= 0x1faff) ||
+      (cp >= 0x2600 && cp <= 0x27bf) ||
+      (cp >= 0x2300 && cp <= 0x23ff)
+    ) {
+      width += 2;
+    } else {
+      width += 1;
+    }
+  }
+  return width;
+}
+
+export function truncateMiddle(text: string, maxCols: number): string {
+  if (maxCols <= 3 || visibleLength(text) <= maxCols) return text;
+  const keep = maxCols - 1; // reserve 1 col for '…'
+  const headLen = Math.ceil(keep * 0.4);
+  const tailLen = keep - headLen;
+  return `${text.slice(0, headLen)}…${text.slice(text.length - tailLen)}`;
+}
+
 export function formatOsc8Link(filePath: string, displayText: string, enabled: boolean = true): string {
   if (!enabled || !filePath) return displayText;
   let fileUrl = filePath;
@@ -391,7 +421,8 @@ export const DEFAULT_HUD_CONFIG: {
       ['transcript']
     ],
     small: [
-      ['state', 'mode', 'battle', 'voice', 'model', 'effort', 'skill', 'permissions'],
+      ['state', 'mode', 'battle', 'voice', 'permissions'],
+      ['model', 'effort', 'skill'],
       ['workspace', 'sandbox', 'memory'],
       ['cache', 'ctx'],
       ['steps', 'cost', '5h', 'weekly', 'resets'],
@@ -490,6 +521,9 @@ export function formatMetrics(metrics: ParsedMetrics, width: number = 80, config
   const colors: HudThemeColors = (hudConfig.theme && THEMES[hudConfig.theme]) ? THEMES[hudConfig.theme]! : defaultTheme;
   const styleConfig: HudStyleConfig = (hudConfig.style && STYLES[hudConfig.style]) ? STYLES[hudConfig.style]! : defaultStyle;
   const clickableLinks = hudConfig.clickableLinks !== false && metrics.clickableLinks !== false;
+  const isCompact = termWidth < 115;
+  const isNarrow = termWidth <= 75;
+  const effectiveDivider = (isCompact && styleConfig.divider === '  |  ') ? ' | ' : styleConfig.divider;
 
   const paddedState = metrics.agentState.padEnd(7, ' ');
   const agentLabel = metrics.agentName ? `[${metrics.agentName}] ` : '';
@@ -588,7 +622,10 @@ export function formatMetrics(metrics: ParsedMetrics, width: number = 80, config
     'max': `${colors.red}${colors.bold}󰾆 max${colors.reset}`
   };
   const eff = (metrics.effort || 'normal').toLowerCase();
-  const effortStr = `Effort: ${effortColors[eff] || effortColors['normal']}`;
+  const modelContainsEffort = metrics.model.toLowerCase().includes(`(${eff})`);
+  const effortStr = (isCompact && modelContainsEffort)
+    ? ''
+    : `Effort: ${effortColors[eff] || effortColors['normal']}`;
 
   let skillBlockStr = '';
   if (metrics.activeSkills && metrics.activeSkills.length > 0) {
@@ -638,7 +675,13 @@ export function formatMetrics(metrics: ParsedMetrics, width: number = 80, config
 
   const ratioStr = isSmallLimit
     ? `${usedTokensStr}/${limitTokensStr} max`
-    : `${usedTokensStr}/${softLimitTokensStr} soft • ${limitTokensStr} max`;
+    : (isCompact
+      ? `${usedTokensStr}/${softLimitTokensStr}`
+      : `${usedTokensStr}/${softLimitTokensStr} soft • ${limitTokensStr} max`);
+
+  const ctxDisplay = isNarrow
+    ? `🎧 ${ctxColor}${softPct}%${colors.reset} (${ratioStr})${exceedWarning}`
+    : `🎧 Ctx: ${ctxBar}${isCompact ? ' ' : '  '}${ctxColor}${softPct}%${colors.reset} (${ratioStr})${exceedWarning}`;
 
   let modelEffortDisplay = '';
   if (metrics.modelEffort && !metrics.model.toLowerCase().includes(metrics.modelEffort.toLowerCase())) {
@@ -684,7 +727,7 @@ export function formatMetrics(metrics: ParsedMetrics, width: number = 80, config
     steps: stepStr,
     git: (metrics.gitBranches && metrics.gitBranches.length > 0 && metrics.gitBranches[0]) ? `🌱 ${colors.cyan}${metrics.gitBranches[0].branch}${colors.reset}` : '',
     artifacts: metrics.artifactCount > 0 ? `📄 Artifacts: ${colors.yellow}${metrics.artifactCount}${colors.reset}` : '',
-    ctx: `🎧 Ctx: ${ctxBar}  ${ctxColor}${softPct}%${colors.reset} (${ratioStr})${exceedWarning}`,
+    ctx: ctxDisplay,
     cache: metrics.cacheTokens > 0 ? `⚡ Cache: ${colors.cyan}${formatTokenCount(metrics.cacheTokens)}${colors.reset}` : '',
     '5h': `🕒 5h: ${q5Bar}  ${q5Color}${metrics.quota5h}%${colors.reset} (${formatTime(metrics.quota5hResetSeconds)})`,
     weekly: `🕒 Weekly: ${qWBar}  ${qWColor}${metrics.quotaWeekly}%${colors.reset} (${formatTime(metrics.quotaWeeklyResetSeconds)})`,
@@ -734,6 +777,9 @@ export function formatMetrics(metrics: ParsedMetrics, width: number = 80, config
       }
 
       const keyHint = v?.keybinding || (expVoice?.showKeybinding !== false ? 'F5' : '');
+      if (isCompact) {
+        return `🎙️ ${colors.green}${keyHint || 'Ready'}${colors.reset}`;
+      }
       const keyStr = keyHint ? ` [${keyHint}]` : '';
       return `🎙️ Voice: ${colors.green}Ready${colors.reset}${colors.dim}${keyStr}${colors.reset}`;
     })(),
@@ -791,7 +837,16 @@ export function formatMetrics(metrics: ParsedMetrics, width: number = 80, config
     plan: (metrics.isApiKey || (metrics.planTier && metrics.planTier.toLowerCase().includes('api')))
       ? `${colors.yellow}🔑 [API Key]${colors.reset}`
       : (metrics.planTier.startsWith('GE-') || metrics.planTier.includes('Enterprise') ? `🏢 ${metrics.planTier}` : `💎 ${metrics.planTier}`),
-    transcript: metrics.transcriptPath ? `📜 ${formatOsc8Link(metrics.transcriptPath, `tail -f ${metrics.transcriptPath.replace(os.homedir(), '~')}`, clickableLinks)}` : ''
+    transcript: (() => {
+      if (!metrics.transcriptPath) return '';
+      const shortPath = metrics.transcriptPath.replace(os.homedir(), '~');
+      const fullLabel = `tail -f ${shortPath}`;
+      const maxLabelCols = Math.max(20, termWidth - 6);
+      const displayLabel = visibleLength(fullLabel) > maxLabelCols
+        ? `tail -f ${truncateMiddle(shortPath, Math.max(12, maxLabelCols - 8))}`
+        : fullLabel;
+      return `📜 ${formatOsc8Link(metrics.transcriptPath, displayLabel, clickableLinks)}`;
+    })()
   };
 
   if (hudConfig.customBlocks) {
@@ -838,8 +893,6 @@ export function formatMetrics(metrics: ParsedMetrics, width: number = 80, config
     }
     return chunks;
   };
-
-  const isNarrow = termWidth <= 75;
 
   const formatSubagentStatus = (status: string, narrow: boolean): { label: string; color: string } => {
     const s = (status || '').toLowerCase();
@@ -1090,6 +1143,9 @@ export function formatMetrics(metrics: ParsedMetrics, width: number = 80, config
     if (!blocks['voice']) {
       activeLayout = activeLayout.map(row => row.filter(k => k !== 'voice'));
     }
+    if (!metrics.memory) {
+      activeLayout = activeLayout.map(row => row.filter(k => k !== 'memory'));
+    }
     if (hudConfig.customBlocks) {
       for (const customKey of Object.keys(hudConfig.customBlocks)) {
         if (!blocks[customKey]) {
@@ -1150,8 +1206,23 @@ export function formatMetrics(metrics: ParsedMetrics, width: number = 80, config
       const beforeStack = rowKeys.slice(0, stackedIdx).map(k => blocks[k]).filter(Boolean);
       const afterStack = rowKeys.slice(stackedIdx + 1).map(k => blocks[k]).filter(Boolean);
       
-      const beforeStr = beforeStack.length > 0 ? beforeStack.join(styleConfig.divider) + styleConfig.divider : '';
-      const afterStr = afterStack.length > 0 ? styleConfig.divider + afterStack.join(styleConfig.divider) : '';
+      const beforeStr = beforeStack.length > 0 ? beforeStack.join(effectiveDivider) + effectiveDivider : '';
+      const afterStr = afterStack.length > 0 ? effectiveDivider + afterStack.join(effectiveDivider) : '';
+
+      // Inline single active branch on compact/narrow terminals to save a vertical line
+      if (
+        stackedKey === 'git' &&
+        isCompact &&
+        beforeStack.length === 0 &&
+        afterStack.length === 0 &&
+        chunks.length === 1 &&
+        chunks[0] &&
+        chunks[0].length === 1 &&
+        chunks[0][0]
+      ) {
+        finalLines.push(`🌱 ${chunks[0][0]}`);
+        continue;
+      }
 
       // Calculate visual padding to align wrapped lines under the title using hardened stripAnsi
       const padLen = stripAnsi(beforeStr).length + 4; // indent 4 spaces relative to the title
@@ -1180,8 +1251,27 @@ export function formatMetrics(metrics: ParsedMetrics, width: number = 80, config
         }
       }
     } else {
-      const renderedItems = rowKeys.map(k => blocks[k]).filter(Boolean);
-      finalLines.push(renderedItems.join(styleConfig.divider));
+      const renderedItems = rowKeys.map(k => blocks[k]).filter((v): v is string => !!v);
+      if (renderedItems.length === 0) continue;
+
+      const maxContentWidth = Math.max(20, termWidth - 3);
+      const dividerWidth = visibleLength(effectiveDivider);
+      let currentLine = renderedItems[0]!;
+      let currentWidth = visibleLength(currentLine);
+
+      for (let i = 1; i < renderedItems.length; i++) {
+        const item = renderedItems[i]!;
+        const itemWidth = visibleLength(item);
+        if (currentWidth + dividerWidth + itemWidth <= maxContentWidth) {
+          currentLine += `${effectiveDivider}${item}`;
+          currentWidth += dividerWidth + itemWidth;
+        } else {
+          finalLines.push(currentLine);
+          currentLine = item;
+          currentWidth = itemWidth;
+        }
+      }
+      finalLines.push(currentLine);
     }
   }
 

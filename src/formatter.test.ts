@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { formatMetrics, DEFAULT_HUD_CONFIG, HUD_CONFIG, loadHudConfig, stripAnsi, formatOsc8Link, THEMES, STYLES, formatCostAmount, SKILL_ICONS, SUBAGENT_ICONS } from './formatter.js';
+import { formatMetrics, DEFAULT_HUD_CONFIG, HUD_CONFIG, loadHudConfig, stripAnsi, visibleLength, truncateMiddle, formatOsc8Link, THEMES, STYLES, formatCostAmount, SKILL_ICONS, SUBAGENT_ICONS } from './formatter.js';
 import type { ParsedMetrics } from './parser.js';
 import * as os from 'os';
 import * as fs from 'fs';
@@ -1536,6 +1536,105 @@ describe('formatMetrics', () => {
 
       const outNoMem = stripAnsi(formatMetrics({ ...baseMetrics, memory: undefined }, 140));
       expect(outNoMem).not.toContain('💾 Memory:');
+    });
+  });
+
+  describe('responsive compact formatting & soft-wrap engine (v1.10.0)', () => {
+    it('computes visibleLength ignoring ANSI/OSC-8 escapes and counting wide emojis', () => {
+      const linked = formatOsc8Link('/tmp/file.txt', 'hello', true);
+      expect(visibleLength(linked)).toBe(5);
+      expect(visibleLength('\x1b[36m🔵 ok\x1b[0m')).toBe(5); // 2 + 1 + 2
+      expect(truncateMiddle('~/.gemini/antigravity-cli/brain/efb2d0d3/transcript.jsonl', 30).length).toBeLessThanOrEqual(30);
+      expect(truncateMiddle('short.txt', 30)).toBe('short.txt');
+    });
+
+    it('renders compact dividers, deduplicated effort, compact voice/ctx, inline single git, and truncated transcript at 95 cols', () => {
+      const longTranscript = `${mockHome}/.gemini/antigravity-cli/brain/efb2d0d3-2535-4e12-a949-ca93a8325747/.system_generated/logs/transcript.jsonl`;
+      const metrics: ParsedMetrics = {
+        ...baseMetrics,
+        terminalWidth: 95,
+        executionMode: 'auto',
+        model: 'Gemini Neon (Medium)',
+        effort: 'medium',
+        cacheTokens: 121000,
+        totalInputTokens: 138000,
+        stepCount: 5,
+        maxSteps: 20,
+        voice: { enabled: true, status: 'ready', keybinding: 'F5' },
+        gitBranches: [{ name: 'antigravity-cli-hud', branch: 'main' }],
+        transcriptPath: longTranscript
+      };
+
+      const raw = formatMetrics(metrics, 95);
+      const out = stripAnsi(raw);
+      const lines = out.split('\n').filter(Boolean);
+
+      // Compact divider (' | ') instead of wide ('  |  ')
+      expect(lines[0]).toContain(' | ');
+      expect(lines[0]).not.toContain('  |  ');
+
+      // Effort deduplicated because model already says (Medium)
+      expect(out).toContain('Gemini Neon (Medium)');
+      expect(out).not.toContain('Effort: 󰾆 medium');
+
+      // Compact idle voice badge
+      expect(out).toContain('🎙️ F5');
+      expect(out).not.toContain('Voice: Ready [F5]');
+
+      // Compact ctx drops 'soft • 1M max'
+      expect(out).toContain('138k/200k');
+      expect(out).not.toContain('soft • 1M max');
+
+      // Single active branch inlined on 1 line
+      expect(out).toContain('🌱 antigravity-cli-hud (main)');
+      expect(out).not.toContain('Active Branches:');
+
+      // Transcript display text truncated with ellipsis, full path kept in OSC-8 href
+      expect(out).toContain('tail -f ');
+      expect(out).toContain('…');
+      expect(raw).toContain(`file://${longTranscript}`);
+
+      // Every single rendered line fits within 95 columns
+      for (const line of lines) {
+        expect(visibleLength(line)).toBeLessThanOrEqual(95);
+      }
+    });
+
+    it('keeps recording voice badge full even on compact screens', () => {
+      const metrics: ParsedMetrics = {
+        ...baseMetrics,
+        terminalWidth: 90,
+        voice: { enabled: true, isRecording: true, status: 'recording', keybinding: 'F5' }
+      };
+      const out = stripAnsi(formatMetrics(metrics, 90));
+      expect(out).toContain('🔴 🎙️ REC');
+    });
+
+    it('soft-wraps overflowing rows onto guide-bar continuation lines on narrow 55-col screens', () => {
+      const metrics: ParsedMetrics = {
+        ...baseMetrics,
+        terminalWidth: 55,
+        executionMode: 'auto',
+        model: 'Gemini Neon (Medium)',
+        effort: 'medium',
+        activeSkills: ['audit-agy'],
+        voice: { enabled: true, status: 'ready', keybinding: 'F5' },
+        cacheTokens: 121000,
+        totalInputTokens: 138000,
+        gitBranches: [{ name: 'antigravity-cli-hud', branch: 'main' }],
+        transcriptPath: `${mockHome}/.gemini/antigravity-cli/brain/efb2d0d3-2535-4e12-a949-ca93a8325747/.system_generated/logs/transcript.jsonl`
+      };
+
+      const out = stripAnsi(formatMetrics(metrics, 55));
+      const lines = out.split('\n').filter(Boolean);
+
+      expect(lines.length).toBeGreaterThanOrEqual(6);
+      // Every rendered line must fit cleanly within 55 columns (no horizontal clipping)
+      for (const line of lines) {
+        expect(visibleLength(line)).toBeLessThanOrEqual(55);
+      }
+      // Continuation lines keep the vertical guide bar
+      expect(lines[1]?.startsWith('│ ')).toBe(true);
     });
   });
 });
